@@ -22,6 +22,10 @@ use crate::presence_proxy::xml::{
 use crate::presence_proxy::{BotDirectMessage, MaskingState};
 
 const LIVE_TRANSLATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// RFC 6120 whitespace keepalive interval on the upstream Riot XMPP stream.
+/// Forces Windows TCP to detect a half-open socket after a silent network drop
+/// so the relay closes cleanly and lets the Riot Client reconnect.
+const UPSTREAM_KEEPALIVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(45);
 
 struct RelayRuntime {
     handle: tauri::async_runtime::JoinHandle<()>,
@@ -113,7 +117,7 @@ pub async fn start() -> Result<u16, String> {
                 accepted = listener.accept() => {
                     // One failed accept (a client that reset mid-handshake, a
                     // momentary resource limit) must not take the relay down.
-                    let (socket, _) = match accepted {
+                    let (socket, peer) = match accepted {
                         Ok(pair) => pair,
                         Err(error) => {
                             log::warn!("XMPP relay accept failed: {error}");
@@ -123,7 +127,8 @@ pub async fn start() -> Result<u16, String> {
                     };
                     let acceptor = acceptor.clone();
                     connections.spawn(async move {
-                        if let Err(error) = handle_socket(socket, acceptor).await {
+                        if let Err(error) = handle_socket(socket, peer, acceptor).await {
+                            log::warn!("XMPP relay connection from {peer} failed: {error}");
                             crate::presence_proxy::controller().set_warning(Some(error));
                         }
                     });
@@ -134,6 +139,10 @@ pub async fn start() -> Result<u16, String> {
     });
     *runtime().lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(RelayRuntime { handle, port });
     crate::presence_proxy::controller().set_relay_port(Some(port));
+    log::info!(
+        "XMPP relay listening on 127.0.0.1:{port} (cert: {})",
+        crate::presence_proxy::controller().cert().id
+    );
     Ok(port)
 }
 
@@ -147,7 +156,7 @@ async fn local_acceptor() -> Result<TlsAcceptor, String> {
     crate::presence_proxy::local_ca::generate_test_acceptor()
 }
 
-fn build_connector() -> Result<TlsConnector, String> {
+pub(crate) fn build_connector() -> Result<TlsConnector, String> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
@@ -166,7 +175,11 @@ type LocalTls = tokio_native_tls::TlsStream<TcpStream>;
 type LocalTls = tokio_rustls::server::TlsStream<TcpStream>;
 type RemoteTls = tokio_rustls::client::TlsStream<TcpStream>;
 
-async fn handle_socket(socket: TcpStream, acceptor: TlsAcceptor) -> Result<(), String> {
+async fn handle_socket(
+    socket: TcpStream,
+    local_peer: std::net::SocketAddr,
+    acceptor: TlsAcceptor,
+) -> Result<(), String> {
     let local = acceptor
         .accept(socket)
         .await
@@ -179,16 +192,31 @@ async fn handle_socket(socket: TcpStream, acceptor: TlsAcceptor) -> Result<(), S
         .ok_or_else(|| {
             "Riot chat target is not ready. Wait for client-config to load.".to_string()
         })?;
-    let tcp = TcpStream::connect((target.host.as_str(), target.port))
+    let tcp = crate::xmpp::client::connect_chat_tcp(&target.host, target.port)
         .await
-        .map_err(|error| format!("Riot chat connection failed: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "Riot chat connection failed ({}:{}): {error}",
+                target.host, target.port
+            )
+        })?;
+    let remote_peer = tcp
+        .peer_addr()
+        .map(|addr| addr.to_string())
+        .unwrap_or_else(|_| "unknown".into());
     let server_name = rustls::pki_types::ServerName::try_from(target.host.clone())
         .map_err(|error| format!("Invalid Riot chat host: {error}"))?;
     let remote = build_connector()?
         .connect(server_name, tcp)
         .await
-        .map_err(|error| format!("Riot chat TLS failed: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "Riot chat TLS failed ({}:{}, {remote_peer}): {error}",
+                target.host, target.port
+            )
+        })?;
 
+    let started_at = std::time::Instant::now();
     let domain = account_domain_for_target(&target);
     let (local_read, local_write) = tokio::io::split(local);
     let (remote_read, remote_write) = tokio::io::split(remote);
@@ -199,7 +227,14 @@ async fn handle_socket(socket: TcpStream, acceptor: TlsAcceptor) -> Result<(), S
     let bot_version = Arc::new(AsyncMutex::new(None));
 
     crate::presence_proxy::controller().connection_opened();
-    let warning = crate::presence_proxy::controller().snapshot().last_warning;
+    let snapshot = crate::presence_proxy::controller().snapshot();
+    log::info!(
+        "XMPP relay connected: local {local_peer} -> {}:{} ({remote_peer}, active={})",
+        target.host,
+        target.port,
+        snapshot.active_connections
+    );
+    let warning = snapshot.last_warning;
     if !warning
         .as_deref()
         .is_some_and(|value| value.starts_with("Could not refresh the XMPP certificate"))
@@ -229,11 +264,25 @@ async fn handle_socket(socket: TcpStream, acceptor: TlsAcceptor) -> Result<(), S
     );
     tokio::pin!(client_loop);
     tokio::pin!(server_loop);
-    let result = tokio::select! {
-        result = &mut client_loop => result,
-        result = &mut server_loop => result,
+    let (side, result) = tokio::select! {
+        result = &mut client_loop => ("local Riot Client", result),
+        result = &mut server_loop => ("Riot chat server", result),
     };
     crate::presence_proxy::controller().connection_closed();
+    let remaining = crate::presence_proxy::controller().snapshot().active_connections;
+    let elapsed = started_at.elapsed().as_secs();
+    match &result {
+        Ok(()) => log::info!(
+            "XMPP relay disconnected: {side} closed connection ({}:{}, {remote_peer}, duration={elapsed}s, active={remaining})",
+            target.host,
+            target.port
+        ),
+        Err(error) => log::warn!(
+            "XMPP relay disconnected with error on {side} ({}:{}, {remote_peer}, duration={elapsed}s, active={remaining}): {error}",
+            target.host,
+            target.port
+        ),
+    }
     let _ = local_write.lock().await.shutdown().await;
     let _ = remote_write.lock().await.shutdown().await;
     result
@@ -261,9 +310,16 @@ async fn client_to_remote(
     let mut outbound = crate::presence_proxy::subscribe_outbound();
     let mut bot_direct = crate::presence_proxy::subscribe_bot_direct();
     let mut reply_sequence = 0u64;
+    let mut keepalive = tokio::time::interval(UPSTREAM_KEEPALIVE_INTERVAL);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive.tick().await; // skip immediate first tick while stream opens
 
     loop {
         tokio::select! {
+            _ = keepalive.tick() => {
+                write_frame(&remote_write, b" ").await
+                    .map_err(|error| format!("upstream keepalive failed: {error}"))?;
+            }
             Some(packet) = gui_packets.recv() => {
                 if super::gui_chat_hub().is_pending(&packet.id) {
                     write_frame(&remote_write, packet.stanza.as_bytes()).await?;
@@ -454,7 +510,36 @@ async fn client_to_remote(
                                             )
                                             .await
                                         }
-                                        Ok(Some(ResolvedCustomCommand::Direct(reply))) => reply,
+                                        Ok(Some(ResolvedCustomCommand::Direct(reply))) => {
+                                            let lines = crate::riot::chat_command::split_custom_messages(
+                                                &reply,
+                                                crate::riot::chat_command::DIRECT_SPLIT_MAX,
+                                            );
+                                            if !lines.is_empty() {
+                                                let version = bot_version.lock().await.clone();
+                                                for (index, line) in lines.iter().enumerate() {
+                                                    if index > 0 {
+                                                        reply_sequence += 1;
+                                                    }
+                                                    crate::fake_player::record_message(line, false);
+                                                    for client_frame in bot_command_frames(
+                                                        account_domain,
+                                                        version.as_deref(),
+                                                        &bot_jid,
+                                                        line,
+                                                        reply_sequence,
+                                                    ) {
+                                                        write_frame(
+                                                            &local_write,
+                                                            client_frame.as_bytes(),
+                                                        )
+                                                        .await?;
+                                                    }
+                                                }
+                                                continue;
+                                            }
+                                            reply
+                                        }
                                         Ok(None) => crate::presence_proxy::apply_command(
                                             crate::fake_player::parse_command(&body),
                                         ),
@@ -818,8 +903,10 @@ fn outgoing_group_command(stanza: &str) -> Option<String> {
 pub async fn stop() {
     let active = runtime().lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     if let Some(active) = active {
+        let port = active.port;
         active.handle.abort();
         let _ = active.handle.await;
+        log::info!("XMPP relay stopped (was 127.0.0.1:{port})");
     }
     crate::presence_proxy::controller().reset_chat_session();
     // Nothing observes the game's presence once the relay is down, so the last

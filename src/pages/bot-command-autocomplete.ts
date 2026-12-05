@@ -1,7 +1,7 @@
 import catalog from "@/shared/bot-template-variables.json";
 
 export type BotTemplateGroup = "enemy" | "ally" | "me" | "match";
-export type BotTemplateDataLevel = "roster" | "recent" | "content";
+export type BotTemplateDataLevel = "roster" | "recent" | "content" | "full";
 export type BotTemplateVariable = {
   id: string;
   group: BotTemplateGroup;
@@ -62,4 +62,43 @@ export const autocompleteKeyAction = (key: AutocompleteKey, activeIndex: number,
       dismiss: false,
     };
   return { handled: false, activeIndex, commit: false, dismiss: false };
+};
+
+const EXAMPLE_BY_ID = new Map(BOT_TEMPLATE_VARIABLES.map((item) => [item.id, item.example]));
+
+export type TemplatePreview = {
+  text: string;
+  parts: string[];
+  hasVariables: boolean;
+  length: number;
+  overLimit: boolean;
+};
+
+/** Splits a message on `||` and newlines into trimmed, non-empty parts. */
+export const splitPreviewMessages = (value: string): string[] =>
+  value
+    .split("||")
+    .flatMap((chunk) => chunk.split(/\r?\n/))
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+
+/** Expands known `{{variable}}` placeholders with catalog examples for live UI preview. */
+export const renderTemplatePreview = (value: string, limit = 350): TemplatePreview => {
+  let hasVariables = false;
+  const text = value.replace(/\{\{([a-z0-9_]+)\}\}/gi, (match, rawId: string) => {
+    const example = EXAMPLE_BY_ID.get(rawId.toLowerCase());
+    if (example === undefined) return match;
+    hasVariables = true;
+    return example;
+  });
+  const parts = splitPreviewMessages(text);
+  const longest = parts.reduce((max, part) => Math.max(max, part.length), 0);
+  const length = parts.length > 0 ? longest : text.length;
+  return {
+    text,
+    parts,
+    hasVariables,
+    length,
+    overLimit: length > limit,
+  };
 };

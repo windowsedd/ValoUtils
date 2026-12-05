@@ -156,6 +156,27 @@ impl LifecycleTracker {
 
         transitions
     }
+
+    /// Fast-path match-end detection driven directly by an incoming XMPP
+    /// presence update, skipping any wait for the next poll tick or GLZ HTTP
+    /// round-trip. Records `completed_match_id` so the next poll tick does not
+    /// emit a duplicate `MatchEnded` or re-trigger `MatchStarted`.
+    pub fn observe_presence_end(
+        &mut self,
+        presence: &PresenceMatchState,
+    ) -> Option<LifecycleTransition> {
+        let active = self.active_match_id.as_ref()?;
+        if !match_is_decided(presence)
+            && !says_out_of_match(presence.session_loop_state.as_deref())
+        {
+            return None;
+        }
+        let match_id = active.clone();
+        self.completed_match_id = Some(match_id.clone());
+        self.active_match_id = None;
+        self.connected_match_misses = 0;
+        Some(LifecycleTransition::MatchEnded { match_id })
+    }
 }
 
 /// Whether presence puts the client outside a match.
@@ -186,6 +207,47 @@ fn normalize_phase_id(value: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connected_in_state_and_presence_fast_path_fires_once_without_duplicate() {
+        let mut tracker = LifecycleTracker::default();
+        assert_eq!(
+            tracker.observe(connected(None, Some("match-fast"))),
+            vec![LifecycleTransition::MatchStarted {
+                match_id: "match-fast".into()
+            }]
+        );
+        // Mid-match score does not trigger match end.
+        let mid = PresenceMatchState {
+            session_loop_state: Some("INGAME".into()),
+            queue_id: Some("competitive".into()),
+            ally_score: Some(12),
+            enemy_score: Some(12),
+        };
+        assert_eq!(tracker.observe_presence_end(&mid), None);
+
+        // Deciding scoreline triggers immediately.
+        let decided = PresenceMatchState {
+            session_loop_state: Some("INGAME".into()),
+            queue_id: Some("competitive".into()),
+            ally_score: Some(14),
+            enemy_score: Some(12),
+        };
+        assert_eq!(
+            tracker.observe_presence_end(&decided),
+            Some(LifecycleTransition::MatchEnded {
+                match_id: "match-fast".into()
+            })
+        );
+        // Subsequent presence updates and GLZ polls for the same match emit nothing.
+        assert_eq!(tracker.observe_presence_end(&decided), None);
+        assert!(tracker
+            .observe(connected_at_score("match-fast", "competitive", 14, 12))
+            .is_empty());
+        assert!(tracker
+            .observe(connected_in_state(None, "MENUS"))
+            .is_empty());
+    }
 
     fn connected(pregame_id: Option<&str>, match_id: Option<&str>) -> PhaseObservation {
         PhaseObservation {

@@ -26,7 +26,46 @@
 		"loginRequired": "登入以檢視 Bloomline",
 		"loginDescription": "登入 Riot 用戶端以查看特務進度與統計資料。",
 		"empty": "尚無 Bloomline 進度",
-		"emptyDescription": "Riot 尚未回傳此帳號的任何特務進度。"
+		"emptyDescription": "Riot 尚未回傳此帳號的任何特務進度。",
+		"actLevels": "章節等級",
+		"actLevelLabel": "章節等級 {{level}}",
+		"lifetimeLevel": "生涯等級",
+		"lifetimeShort": "生涯 {{level}}",
+		"lastActLevel": "上個章節的等級",
+		"mpProgress": "{{current}} / {{target}} MP",
+		"mpAmount": "{{amount}} MP",
+		"maxActLevel": "已達最高章節等級",
+		"upgradeUnlocked": "本季已解鎖",
+		"upgradeCarried": "沿用自上個章節",
+		"upgradeLocked": "未解鎖",
+		"portraitUpgradeNote": "章節等級 1、4、7 與 10 會各解鎖一次頭像升級。上個章節達成的升級會保留在頭像上，等級會自本章節等級 1 起顯示。",
+		"actResetNote": "章節等級會在每個章節重新計算。生涯等級永遠不會重設。",
+		"rewardTrack": "獎勵進度條",
+		"lifetimeLevelLabel": "生涯等級 {{level}}",
+		"stageReached": "已達成",
+		"stageNotReached": "尚未達成",
+		"rewardTrackFooter": "特務達到對應的生涯等級後，即可在《特戰英豪》中使用王國幣購買這些獎勵。",
+		"rewardSpray": "噴漆",
+		"rewardPlayerTitle": "玩家稱號",
+		"rewardPlayerCard": "玩家卡面",
+		"rewardQuote": "語音台詞",
+		"rewardSidearmSkin": "隨身武器造型",
+		"rewardGunBuddy": "槍枝吊飾",
+		"rewardAgentPose": "特務姿勢",
+		"rewardAnimatedMasteryCard": "動態專精卡面",
+		"rewardFrame2": "邊框 II",
+		"rewardFrame3": "邊框 III",
+		"rewardFrame4": "邊框 IV",
+		"rewardRoleBackground": "定位背景",
+		"rewardValorantBackground": "VALORANT 背景",
+		"rewardLoreBackground": "故事背景",
+		"rewardStatKd": "統計：K/D",
+		"rewardStatMvps": "統計：MVP",
+		"rewardStatHeadshots": "統計：爆頭數",
+		"rewardStatFirstBloods": "統計：首殺數",
+		"rewardStatWinRate": "統計：勝率",
+		"rewardStatClutches": "統計：殘局勝場",
+		"rewardStatAces": "統計：五殺"
 	},
 	"nav": {
 		"bloomline": "Bloomline",
@@ -941,6 +980,11 @@
 			"enemy_team_count": "可見的敵方玩家數",
 			"enemy_team_names": "可見的敵方 Riot ID",
 			"enemy_team_agents": "敵方隊伍選擇的特務",
+			"enemy_team_peak_rank": "敵方隊伍最高歷史牌位",
+			"enemy_top_player": "敵方最強玩家（依近期 ACS 或牌位）",
+			"enemy_sweaty": "敵方重點警戒／炸魚／大腿玩家（高 KD/ACS、低等小號、牌位落差）",
+			"enemy_parties": "偵測到的敵方組隊（雙排／三排等）",
+			"enemy_team_roster": "敵方每位玩家詳細戰績（自動拆成逐行訊息）",
 			"ally_team_kd": "我方隊伍近期 K/D 比",
 			"ally_team_kda": "我方隊伍近期平均擊殺／死亡／助攻",
 			"ally_team_acs": "我方隊伍平均戰鬥分數",
@@ -950,6 +994,9 @@
 			"ally_team_count": "可見的我方玩家數",
 			"ally_team_names": "可見的我方 Riot ID",
 			"ally_team_agents": "我方隊伍選擇的特務",
+			"ally_team_peak_rank": "我方隊伍最高歷史牌位",
+			"ally_parties": "偵測到的我方組隊（雙排／三排等）",
+			"ally_team_roster": "我方每位玩家詳細戰績（自動拆成逐行訊息）",
 			"my_name": "你的 Riot ID",
 			"my_agent": "你選擇的特務",
 			"my_rank": "你目前的牌位",
@@ -966,7 +1013,8 @@
 			"phase": "組隊、選角或對戰中階段",
 			"server": "目前對戰伺服器",
 			"roster_count": "可見的玩家總數",
-			"server_name": "伺服器資料中心名稱"
+			"server_name": "伺服器資料中心名稱",
+			"lobby_sweaty": "全場重點警戒／炸魚／大腿玩家（含敵我標示）"
 		},
 		"customTriggerRequired": "請輸入像 .gg 的觸發詞",
 		"customTriggerReserved": "這個觸發詞已被保留。",
@@ -981,7 +1029,92 @@
 		"clients": "已連線用戶端",
 		"endpoint": "端點位址",
 		"launchBlocked": "請完全關閉 Riot Client（包含系統列圖示）後再啟動。",
+		"diagnoseTitle": "連線診斷",
+		"diagnoseDesc": "檢查本機轉送、Riot Client 配對、DNS 與 Riot 聊天室 TLS 連線狀態。",
+		"diagnose": "診斷",
+		"diagnosing": "診斷中…",
+		"diagnoseLogs": "日誌",
+		"diagnoseCopy": "複製報告",
+		"diagnoseCopied": "已複製",
+		"diagnoseFailed": "診斷失敗。",
+		"diagnoseCheck": {
+			"configServer": "設定伺服器",
+			"relayServer": "XMPP 轉送",
+			"riotClient": "Riot Client",
+			"upstreamDns": "Riot 聊天 DNS",
+			"upstreamReach": "Riot 聊天 TLS"
+		},
 		"customNew": "新增指令",
+		"customEnable": "啟用指令",
+		"customDisable": "停用指令",
+		"customLifecycleChannelExists": "此事件與目標頻道已存在指令。",
+		"customLifecycleLimit": "每個事件最多可建立 {{max}} 條指令。",
+		"customMatchEndSnapshotNote": "對戰結束訊息會使用開局時的快照資料。",
+		"customQueueScopeLabel": "適用模式",
+		"customQueueScope": {
+			"all": "全部模式",
+			"standard": "標準對戰（排除死鬥與自訂）",
+			"competitive": "僅競技模式"
+		},
+		"customQueueScopeShort": {
+			"all": "全部",
+			"standard": "標準",
+			"competitive": "競技"
+		},
+		"customStarterPack": "加入新手包",
+		"customStarterPackAdded": "已加入新手包",
+		"referenceShow": "展開指令表",
+		"referenceHide": "收合指令表",
+		"messagePreview": "展開預覽",
+		"messagePreviewSplit": "展開預覽（共 {{count}} 則訊息）",
+		"messagePreviewOverLimit": "可能超過 Riot 聊天字數上限",
+		"splitButton": "分段",
+		"splitHint": "插入 || 以拆成多則訊息依序送出。",
+		"customPresetsTitle": "常用範本",
+		"customPresetsDesc": "點擊即可加入，隨時可編輯。",
+		"customPresetAdded": "已加入",
+		"customPreset": {
+			"pregameScout": {
+				"title": "選角我方詳細戰報",
+				"desc": "自動拆成多則私訊：地圖、我方均牌、組隊與每位隊友詳細戰績。"
+			},
+			"matchScout": {
+				"title": "開局完整敵我戰報",
+				"desc": "自動拆成多則私訊：雙方均牌對比、敵方大腿／小號、組隊與敵方逐人戰績。"
+			},
+			"autoGlhf": {
+				"title": "自動 GLHF",
+				"desc": "對戰開始時自動在全體聊天送出 gl hf!。"
+			},
+			"autoGg": {
+				"title": "自動 GG",
+				"desc": "對戰結束時自動在全體聊天送出 gg wp!。"
+			},
+			"partyScout": {
+				"title": "分享敵方情蒐",
+				"desc": "在派對聊天分享敵方平均牌位、KD、ACS 與勝率。"
+			},
+			"enemyComp": {
+				"title": "敵方逐人戰績與大腿偵測",
+				"desc": "拆成多則私訊查看敵方大腿／小號、組隊與每位敵人牌位／KD／ACS／勝率。"
+			},
+			"nt": {
+				"title": "鼓勵隊友",
+				"desc": "在隊伍聊天送出 nt! we got next。"
+			},
+			"tranTeam": {
+				"title": "翻譯隊伍聊天（5 行）",
+				"desc": "將最近 5 行隊伍聊天翻譯並私訊給你。"
+			},
+			"tranAll": {
+				"title": "翻譯全體聊天（5 行）",
+				"desc": "將最近 5 行全體聊天翻譯並私訊給你。"
+			},
+			"myStats": {
+				"title": "查看我的戰績",
+				"desc": "私訊自己的牌位、RR、KD、ACS 與勝率。"
+			}
+		},
 		"customEmpty": "尚未建立自訂指令。",
 		"customTriggerLabel": "觸發字",
 		"customActionLabel": "動作",

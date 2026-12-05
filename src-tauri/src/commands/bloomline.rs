@@ -69,6 +69,7 @@ fn parse_bloomline(
         rows.push(json!({
             "agentId": id,
             "level": agent.Flourish.ShortLevel.filter(|value| *value >= 0),
+            "previousLevel": agent.Flourish.PreviousShortLevel.filter(|value| *value >= 0),
             "longLevel": agent.Flourish.LongLevel.filter(|value| *value >= 0),
             "points": agent.Flourish.Points.filter(|value| *value >= 0),
             "stats": stats,
@@ -191,7 +192,7 @@ mod tests {
         let rows = parse_bloomline(
             json!({"Subject":"me", "Bonsais":[{
                 "BonsaiID":"ADD6443A41BDE414F6ADE58D267F4E95",
-                "Flourish":{"ShortLevel":0,"Points":0},
+                "Flourish":{"ShortLevel":0,"PreviousShortLevel":8,"Points":0},
                 "NumberModules":[
                     {"NumberID":"00000000000000000000000000000000","Value":0},
                     {"NumberID":"kills-id","Value":0}
@@ -203,6 +204,7 @@ mod tests {
         .unwrap();
         assert_eq!(rows[0]["agentId"], AGENT);
         assert_eq!(rows[0]["level"], 0);
+        assert_eq!(rows[0]["previousLevel"], 8);
         assert_eq!(rows[0]["points"], 0);
         assert_eq!(rows[0]["longLevel"], Value::Null);
         assert_eq!(rows[0]["stats"].as_array().unwrap().len(), 1);
@@ -223,6 +225,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rows[0]["level"], Value::Null);
+        assert_eq!(rows[0]["previousLevel"], Value::Null);
         assert_eq!(rows[0]["stats"], Value::Null);
     }
 

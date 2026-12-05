@@ -26,7 +26,46 @@
     "loginRequired": "Sign in to view Bloomline",
     "loginDescription": "Sign in to the Riot Client to view your agents' progression and tracked stats.",
     "empty": "No Bloomline progression yet",
-    "emptyDescription": "Riot has not returned any agent progression for this account."
+    "emptyDescription": "Riot has not returned any agent progression for this account.",
+    "actLevels": "Act Levels",
+    "actLevelLabel": "Act Level {{level}}",
+    "lifetimeLevel": "Lifetime Level",
+    "lifetimeShort": "Lifetime {{level}}",
+    "lastActLevel": "Last Act's Level",
+    "mpProgress": "{{current}} / {{target}} MP",
+    "mpAmount": "{{amount}} MP",
+    "maxActLevel": "Max Act Level",
+    "upgradeUnlocked": "Unlocked this Act",
+    "upgradeCarried": "Carried over from last Act",
+    "upgradeLocked": "Locked",
+    "portraitUpgradeNote": "Act Levels 1, 4, 7 and 10 each unlock a Portrait Upgrade. Upgrades reached last Act stay on the portrait; its level shows from Act Level 1 this Act.",
+    "actResetNote": "Act Levels start over every Act. Lifetime Levels never reset.",
+    "rewardTrack": "Reward Track",
+    "lifetimeLevelLabel": "Lifetime Level {{level}}",
+    "stageReached": "Reached",
+    "stageNotReached": "Not reached",
+    "rewardTrackFooter": "You buy these rewards with Kingdom Credits in VALORANT once the agent reaches their Lifetime Level.",
+    "rewardSpray": "Spray",
+    "rewardPlayerTitle": "Player Title",
+    "rewardPlayerCard": "Player Card",
+    "rewardQuote": "Quote",
+    "rewardSidearmSkin": "Sidearm Skin",
+    "rewardGunBuddy": "Gun Buddy",
+    "rewardAgentPose": "Agent Pose",
+    "rewardAnimatedMasteryCard": "Animated Mastery Card",
+    "rewardFrame2": "Frame II",
+    "rewardFrame3": "Frame III",
+    "rewardFrame4": "Frame IV",
+    "rewardRoleBackground": "Role Background",
+    "rewardValorantBackground": "VALORANT Background",
+    "rewardLoreBackground": "Lore Background",
+    "rewardStatKd": "Stat: K/D",
+    "rewardStatMvps": "Stat: MVPs",
+    "rewardStatHeadshots": "Stat: Headshots",
+    "rewardStatFirstBloods": "Stat: First Bloods",
+    "rewardStatWinRate": "Stat: Win Rate",
+    "rewardStatClutches": "Stat: Clutches",
+    "rewardStatAces": "Stat: Aces"
   },
   "nav": {
     "bloomline": "Bloomline",
@@ -953,6 +992,11 @@
       "enemy_team_count": "Visible enemy player count",
       "enemy_team_names": "Visible enemy Riot IDs",
       "enemy_team_agents": "Enemy team's selected agents",
+      "enemy_team_peak_rank": "Enemy team's highest peak rank",
+      "enemy_top_player": "Strongest enemy by recent ACS or rank",
+      "enemy_sweaty": "Flagged sweaty / smurf / carry enemies (high KD/ACS, low-level alt, or peak gap)",
+      "enemy_parties": "Detected enemy premade stacks",
+      "enemy_team_roster": "Per-player enemy breakdown (splits into one message per player)",
       "ally_team_kd": "Ally team's recent K/D ratio",
       "ally_team_kda": "Ally team's average recent kills/deaths/assists",
       "ally_team_acs": "Ally team's average combat score",
@@ -962,6 +1006,9 @@
       "ally_team_count": "Visible ally player count",
       "ally_team_names": "Visible ally Riot IDs",
       "ally_team_agents": "Ally team's selected agents",
+      "ally_team_peak_rank": "Ally team's highest peak rank",
+      "ally_parties": "Detected ally premade stacks",
+      "ally_team_roster": "Per-player ally breakdown (splits into one message per player)",
       "my_name": "Your Riot ID",
       "my_agent": "Your selected agent",
       "my_rank": "Your current rank",
@@ -978,7 +1025,8 @@
       "phase": "Party, agent select, or live-game phase",
       "server": "Current match server",
       "roster_count": "Total visible player count",
-      "server_name": "Server datacenter name"
+      "server_name": "Server datacenter name",
+      "lobby_sweaty": "Sweatiest players across both teams (smurfs, peak gaps, high KD/ACS)"
     },
     "customTriggerRequired": "Enter a trigger like .gg",
     "customTriggerReserved": "That trigger is reserved.",
@@ -993,7 +1041,92 @@
     "clients": "Connected clients",
     "endpoint": "Endpoint",
     "launchBlocked": "Close the Riot Client completely, including the tray icon, then launch.",
+    "diagnoseTitle": "Connection diagnostics",
+    "diagnoseDesc": "Check local relay, Riot Client pairing, DNS, and Riot chat TLS reachability.",
+    "diagnose": "Diagnose",
+    "diagnosing": "Diagnosing…",
+    "diagnoseLogs": "Logs",
+    "diagnoseCopy": "Copy report",
+    "diagnoseCopied": "Copied",
+    "diagnoseFailed": "Diagnostics failed.",
+    "diagnoseCheck": {
+      "configServer": "Config server",
+      "relayServer": "XMPP relay",
+      "riotClient": "Riot Client",
+      "upstreamDns": "Riot chat DNS",
+      "upstreamReach": "Riot chat TLS"
+    },
     "customNew": "New command",
+    "customEnable": "Enable command",
+    "customDisable": "Disable command",
+    "customLifecycleChannelExists": "A command for that event and target channel already exists.",
+    "customLifecycleLimit": "You can add up to {{max}} commands per lifecycle event.",
+    "customMatchEndSnapshotNote": "Match-end messages use the match-start snapshot.",
+    "customQueueScopeLabel": "Modes",
+    "customQueueScope": {
+      "all": "All modes",
+      "standard": "Standard (skip DM & Custom)",
+      "competitive": "Competitive only"
+    },
+    "customQueueScopeShort": {
+      "all": "All",
+      "standard": "Standard",
+      "competitive": "Comp"
+    },
+    "customStarterPack": "Add starter pack",
+    "customStarterPackAdded": "Starter pack added",
+    "referenceShow": "Show reference",
+    "referenceHide": "Hide reference",
+    "messagePreview": "Preview",
+    "messagePreviewSplit": "Preview ({{count}} messages)",
+    "messagePreviewOverLimit": "May exceed Riot's chat limit",
+    "splitButton": "Split",
+    "splitHint": "Insert || to send as separate messages.",
+    "customPresetsTitle": "Presets",
+    "customPresetsDesc": "Click to add. Edit anytime.",
+    "customPresetAdded": "Added",
+    "customPreset": {
+      "pregameScout": {
+        "title": "Pregame ally breakdown",
+        "desc": "Split whispers with map, ally averages, stacks, and every teammate's stats."
+      },
+      "matchScout": {
+        "title": "Match start full breakdown",
+        "desc": "Split whispers with lobby comparison, sweaty enemies, stacks, and per-player stats."
+      },
+      "autoGlhf": {
+        "title": "Auto GLHF",
+        "desc": "Automatically send gl hf! to all chat when the match starts."
+      },
+      "autoGg": {
+        "title": "Auto GG",
+        "desc": "Automatically send gg wp! to all chat at match end."
+      },
+      "partyScout": {
+        "title": "Share enemy scout",
+        "desc": "Post enemy avg rank, KD, ACS, and WR to party chat."
+      },
+      "enemyComp": {
+        "title": "Enemy roster & sweaty check",
+        "desc": "Split whispers with sweaty enemies, stacks, and each enemy's rank, KD, ACS & WR."
+      },
+      "nt": {
+        "title": "Nice try",
+        "desc": "Send encouragement to team chat."
+      },
+      "tranTeam": {
+        "title": "Translate team (5)",
+        "desc": "Translate the last 5 team chat lines into a whisper."
+      },
+      "tranAll": {
+        "title": "Translate all (5)",
+        "desc": "Translate the last 5 all-chat lines into a whisper."
+      },
+      "myStats": {
+        "title": "My live stats",
+        "desc": "Whisper your rank, RR, KD, ACS, and win rate."
+      }
+    },
     "customEmpty": "No custom commands yet.",
     "customTriggerLabel": "Trigger",
     "customActionLabel": "Does",

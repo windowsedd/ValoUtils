@@ -271,14 +271,19 @@ for one agent's equipped counters. It uses the shared authenticated PD client,
 rate gate and auth retry with a 20-second timeout. The parser uses the
 `windowsedd-valorant-api` 0.2.0 response types, normalizes compact uppercase
 agent IDs, rejects mismatched owners and malformed collections, and omits empty
-stat slots. Missing values stay unknown; zero remains zero. The page loads agent
-names/portraits through the existing asset cache, fetches only selected-agent
-stats, and ignores superseded replies. An uncached local account check after
-each PD read rejects account switches; detected switches clear the old roster.
-Refresh clears old account data. Riot
-does not supply level thresholds or stat names in these responses, so the UI
-shows levels/points and numbered stat slots with their IDs; no percentage or
-stat meaning is inferred. No mutations, polling, extra login, or local storage.
+stat slots. Missing values stay unknown; zero remains zero. The page loads agent names, roles, portraits, and gradients through the existing
+asset cache, fetches only selected-agent stats, and ignores superseded replies.
+An uncached local account check after each PD read rejects account switches;
+detected switches clear the old roster. Refresh clears old account data. The
+detail view renders an agent hero banner (Lifetime Level, Act Level, role), an
+Act Levels card (active Act countdown from `seasons`, 10-segment MP bar against
+the Patch 13.06 per-level thresholds, 4 Portrait Upgrade tiers showing unlocked,
+carried-over from `PreviousShortLevel`, or locked states — with tier effects
+always visible under the lock scrim — and Last Act's Level), the 6-stage
+Lifetime Level Reward Track (Levels 5, 10, 15, 20, 25, 30 with Kingdom Credit
+prices and Reached/Not reached state), and the equipped numbered stat slots
+with their IDs (Riot does not supply stat names). No mutations, extra login,
+or local storage.
 
 ### Battle pass next rewards
 
@@ -508,6 +513,13 @@ two lost polls in a row, offers Start relay (when the relay is down) and Restart
 through relay (`useRiotClientActions`), and reappears after a later loss if dismissed.
 A failed accept is logged and skipped rather than ending the relay, and `start`
 replaces a relay task that has finished, so Wake recovers a dead relay.
+Upstream Riot chat connections (`xmpp::client::connect_chat_tcp`) use IPv4-first
+Happy Eyeballs (250 ms stagger, 10 s timeout, 1 s transient retry) so broken IPv6
+routes on Windows do not trigger `os error 10060`, and the relay sends a 45 s
+RFC 6120 whitespace keepalive to surface silent network drops. `relay_diagnose`
+(invoked from the In-game Bot → Riot relay card) runs live local/loopback DNS,
+Riot Client pairing, upstream DNS, and IPv4/IPv6 TCP + TLS probes, logs the
+summary to `ValoUtils.log`, and returns a copyable secret-free report.
 
 The local chat relay's TLS identity is selectable (config key `presenceCert`, default `deceive`). Built-in identities live in `src-tauri/src/chat_certs.rs`; each has a host, a PFX download URL, and its own cache file `%APPDATA%\ValoUtils\<host>.pfx` (legacy `localhostCert.pfx` is migrated into the deceive slot). `presence:status-set "cert" <id>` switches and restarts the relay; `presence_cert_import` opens a native picker and installs a PFX for an identity. The selected host drives the `chat.host`/`chat.affinities` rewrite in `client_config.rs` and the SAN/loopback validation — the host must resolve only to `127.0.0.1` (DNS-only A record, no AAAA), so a hostname serving the PFX publicly (e.g. behind Cloudflare) cannot also be the chat host.
 
@@ -655,9 +667,10 @@ create/disable/join party code through the existing MCP/riot_chat helpers).
 Only loopback, private LAN, link-local and Tailscale `100.64.0.0/10` (plus IPv6
 ULA/link-local) peers are answered; foreign `Origin`s are refused; every API call
 needs `Authorization: Bearer <remoteToken>`. The QR URL is
-`http://<ip>:<port>/#t=<token>`: the fragment never reaches the server, the page
-moves it to the phone's localStorage and strips it from the address bar. A 401
-unpairs the page. `chat_get` is cached 2.5 s and the party 4 s, so phones add
+`http://<ip>:<port>/#t=<token>`: the fragment never reaches the server, and the page
+saves it to the phone's localStorage while keeping it in the URL fragment so
+"Open in browser" from an in-app QR scanner and "Add to Home Screen" preserve pairing.
+A 401 unpairs the page and strips the stale fragment from the address bar. `chat_get` is cached 2.5 s and the party 4 s, so phones add
 little Riot traffic; the page polls every 3 s (15 s hidden) and only patches the
 message list so the phone keyboard stays open. Addresses come from UDP route
 lookups (no packets sent): Tailscale via `100.100.100.100`, LAN via the default

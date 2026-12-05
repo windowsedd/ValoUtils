@@ -172,6 +172,7 @@ pub async fn stop() {
         handle.abort();
         // Release the socket before a subsequent wake tries to reuse it.
         let _ = handle.await;
+        log::info!("client config server stopped");
     }
 }
 
@@ -345,6 +346,7 @@ async fn patch_response(
         Some(value) => match resolve_affinity(value).await {
             Ok(affinity) => Some(affinity),
             Err(error) => {
+                log::warn!("client config PAS affinity lookup failed: {error}");
                 controller.set_warning(Some(error));
                 None
             }

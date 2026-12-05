@@ -483,13 +483,385 @@ fn team_recent_values(
     );
 }
 
+fn short_rank_label(tier: u64) -> &'static str {
+    match tier {
+        3 => "Iron 1",
+        4 => "Iron 2",
+        5 => "Iron 3",
+        6 => "Brz 1",
+        7 => "Brz 2",
+        8 => "Brz 3",
+        9 => "Sil 1",
+        10 => "Sil 2",
+        11 => "Sil 3",
+        12 => "Gold 1",
+        13 => "Gold 2",
+        14 => "Gold 3",
+        15 => "Plat 1",
+        16 => "Plat 2",
+        17 => "Plat 3",
+        18 => "Dia 1",
+        19 => "Dia 2",
+        20 => "Dia 3",
+        21 => "Asc 1",
+        22 => "Asc 2",
+        23 => "Asc 3",
+        24 => "Immo 1",
+        25 => "Immo 2",
+        26 => "Immo 3",
+        27 => "Rad",
+        _ => "Unrated",
+    }
+}
+
+fn highest_peak_rank(players: &[&TemplatePlayer]) -> Option<String> {
+    players
+        .iter()
+        .map(|player| player.peak_tier.max(player.current_tier))
+        .filter(|tier| *tier >= 3)
+        .max()
+        .map(|tier| rank_label(tier).to_string())
+}
+
+fn compact_player_name(
+    player: &TemplatePlayer,
+    index: usize,
+    labels: &ContentLabels,
+    fallback_prefix: &str,
+) -> String {
+    let base = labels
+        .agents
+        .get(&player.character_id)
+        .cloned()
+        .or_else(|| {
+            if !player.incognito || player.is_self || player.in_my_party {
+                let name = player.game_name.trim();
+                (!name.is_empty()).then(|| name.to_string())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| format!("{fallback_prefix} {}", index + 1));
+    if player.is_self {
+        format!("{base} (You)")
+    } else {
+        base
+    }
+}
+
+fn format_team_parties(
+    players: &[&TemplatePlayer],
+    labels: &ContentLabels,
+    fallback_prefix: &str,
+) -> Option<String> {
+    if players.is_empty() {
+        return None;
+    }
+    let mut order: Vec<String> = Vec::new();
+    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+    for (index, player) in players.iter().enumerate() {
+        let party = player.party.trim();
+        if party.is_empty() {
+            continue;
+        }
+        let key = party.to_string();
+        if !groups.contains_key(&key) {
+            order.push(key.clone());
+        }
+        groups
+            .entry(key)
+            .or_default()
+            .push(compact_player_name(player, index, labels, fallback_prefix));
+    }
+    let formatted: Vec<String> = order
+        .into_iter()
+        .filter_map(|key| {
+            let members = groups.remove(&key)?;
+            if members.len() < 2 {
+                return None;
+            }
+            let size = match members.len() {
+                2 => "Duo".to_string(),
+                3 => "Trio".to_string(),
+                n => format!("{n}-stack"),
+            };
+            Some(format!("{size}: {}", members.join(", ")))
+        })
+        .collect();
+    Some(if formatted.is_empty() {
+        "All solo".to_string()
+    } else {
+        formatted.join(" | ")
+    })
+}
+
+struct SweatyAssessment {
+    score: f64,
+    badge: Option<String>,
+    stats_summary: Option<String>,
+}
+
+fn lobby_average_tier(snapshot: &TemplateSnapshot) -> Option<f64> {
+    let tiers: Vec<u64> = snapshot
+        .players
+        .iter()
+        .map(|player| player.current_tier)
+        .filter(|tier| *tier >= 3)
+        .collect();
+    if tiers.is_empty() {
+        return None;
+    }
+    Some(tiers.iter().sum::<u64>() as f64 / tiers.len() as f64)
+}
+
+fn sweaty_assessment(
+    player: &TemplatePlayer,
+    recent: &HashMap<String, Value>,
+    lobby_avg_tier: Option<f64>,
+) -> Option<SweatyAssessment> {
+    let stats = recent
+        .get(&player.puuid)
+        .filter(|stats| recent_number(stats, "matches") > 0.0);
+    let (kd, acs, wr) = match stats {
+        Some(stats) => {
+            let kills = recent_number(stats, "kills");
+            let deaths = recent_number(stats, "deaths");
+            (
+                Some(kills / deaths.max(1.0)),
+                Some(recent_number(stats, "acs")),
+                Some(recent_number(stats, "winRate")),
+            )
+        }
+        None => (None, None, None),
+    };
+
+    let kd_val = kd.unwrap_or(0.0);
+    let acs_val = acs.unwrap_or(0.0);
+    let wr_val = wr.unwrap_or(0.0);
+
+    let low_level_smurf =
+        player.level.is_some_and(|lv| lv <= 40) && (kd_val >= 1.25 || acs_val >= 240.0);
+    let peak_gap =
+        player.peak_tier >= 3 && player.current_tier >= 3 && player.peak_tier >= player.current_tier + 4;
+    let hot_form = kd_val >= 1.30 || acs_val >= 250.0 || (wr_val >= 65.0 && kd_val >= 1.15);
+    let rank_outlier =
+        lobby_avg_tier.is_some_and(|avg| player.current_tier >= 3 && (player.current_tier as f64) >= avg + 3.0);
+
+    if !(low_level_smurf || peak_gap || hot_form || rank_outlier) {
+        return None;
+    }
+
+    let mut score = 0.0;
+    if low_level_smurf {
+        score += 40.0;
+    }
+    if peak_gap {
+        score += 25.0 + player.peak_tier.saturating_sub(player.current_tier) as f64 * 2.0;
+    }
+    if rank_outlier {
+        score += 20.0;
+    }
+    score += (kd_val - 1.0).max(0.0) * 35.0 + (acs_val - 200.0).max(0.0) * 0.25;
+    if wr_val >= 65.0 {
+        score += (wr_val - 55.0) * 0.4;
+    }
+
+    let badge = if low_level_smurf {
+        player.level.map(|lv| format!("[Lv{lv}]"))
+    } else if peak_gap {
+        Some(format!("[pk {}]", short_rank_label(player.peak_tier)))
+    } else if rank_outlier {
+        Some(format!("[{}]", short_rank_label(player.current_tier)))
+    } else {
+        None
+    };
+
+    let stats_summary = if stats.is_some() {
+        Some(format!(
+            "(K/D {}, ACS {})",
+            format_decimal(kd_val, 2),
+            format_decimal(acs_val, 0)
+        ))
+    } else if player.current_tier >= 3 {
+        Some(format!("({})", short_rank_label(player.current_tier)))
+    } else {
+        None
+    };
+
+    Some(SweatyAssessment {
+        score,
+        badge,
+        stats_summary,
+    })
+}
+
+fn format_sweaty_entries(
+    entries: &[(&str, usize, &TemplatePlayer)],
+    recent: &HashMap<String, Value>,
+    labels: &ContentLabels,
+    lobby_avg_tier: Option<f64>,
+    include_side_tag: bool,
+) -> Option<String> {
+    if entries.is_empty() {
+        return None;
+    }
+    let mut flagged: Vec<(f64, String)> = entries
+        .iter()
+        .filter_map(|(side, index, player)| {
+            let assessment = sweaty_assessment(player, recent, lobby_avg_tier)?;
+            let name = compact_player_name(player, *index, labels, side);
+            let mut label = if include_side_tag {
+                format!("[{side}] {name}")
+            } else {
+                name
+            };
+            if let Some(badge) = assessment.badge {
+                label.push(' ');
+                label.push_str(&badge);
+            }
+            if let Some(summary) = assessment.stats_summary {
+                label.push(' ');
+                label.push_str(&summary);
+            }
+            Some((assessment.score, label))
+        })
+        .collect();
+    if flagged.is_empty() {
+        return Some("None spotted".to_string());
+    }
+    flagged.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    Some(
+        flagged
+            .into_iter()
+            .take(3)
+            .map(|(_, label)| label)
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
+fn format_team_roster(
+    players: &[&TemplatePlayer],
+    recent: &HashMap<String, Value>,
+    labels: &ContentLabels,
+    lobby_avg_tier: Option<f64>,
+    fallback_prefix: &str,
+) -> Option<String> {
+    if players.is_empty() {
+        return None;
+    }
+    let mut indexed: Vec<(usize, &TemplatePlayer)> = players.iter().copied().enumerate().collect();
+    indexed.sort_by(|(_, a), (_, b)| {
+        b.current_tier
+            .cmp(&a.current_tier)
+            .then_with(|| {
+                let acs_a = recent
+                    .get(&a.puuid)
+                    .map(|stats| recent_number(stats, "acs"))
+                    .unwrap_or(0.0);
+                let acs_b = recent
+                    .get(&b.puuid)
+                    .map(|stats| recent_number(stats, "acs"))
+                    .unwrap_or(0.0);
+                acs_b.total_cmp(&acs_a)
+            })
+    });
+    let lines: Vec<String> = indexed
+        .into_iter()
+        .map(|(index, player)| {
+            let sweaty_prefix = if sweaty_assessment(player, recent, lobby_avg_tier).is_some() {
+                "[!] "
+            } else {
+                ""
+            };
+            let mut line = format!(
+                "{sweaty_prefix}{}: {}",
+                compact_player_name(player, index, labels, fallback_prefix),
+                short_rank_label(player.current_tier)
+            );
+            if player.current_tier >= 3 {
+                line.push_str(&format!(" {}RR", player.current_rr));
+            }
+            if player.peak_tier >= 3 && player.peak_tier > player.current_tier {
+                line.push_str(&format!(" (pk {})", short_rank_label(player.peak_tier)));
+            }
+            if let Some(stats) = recent
+                .get(&player.puuid)
+                .filter(|stats| recent_number(stats, "matches") > 0.0)
+            {
+                let kills = recent_number(stats, "kills");
+                let deaths = recent_number(stats, "deaths");
+                let kd = format_decimal(kills / deaths.max(1.0), 2);
+                let acs = format_decimal(recent_number(stats, "acs"), 0);
+                let wr = format_percent(recent_number(stats, "winRate"));
+                line.push_str(&format!(", K/D {kd} ACS {acs} WR {wr}"));
+            }
+            clip_line(&line, WHISPER_LINE_LIMIT)
+        })
+        .collect();
+    Some(lines.join("\n"))
+}
+
+fn format_top_player(
+    players: &[&TemplatePlayer],
+    recent: &HashMap<String, Value>,
+    labels: &ContentLabels,
+    fallback_prefix: &str,
+) -> Option<String> {
+    let (index, top) = players.iter().copied().enumerate().max_by(|(_, a), (_, b)| {
+        let stats_a = recent
+            .get(&a.puuid)
+            .filter(|stats| recent_number(stats, "matches") > 0.0);
+        let stats_b = recent
+            .get(&b.puuid)
+            .filter(|stats| recent_number(stats, "matches") > 0.0);
+        match (stats_a, stats_b) {
+            (Some(sa), Some(sb)) => recent_number(sa, "acs")
+                .total_cmp(&recent_number(sb, "acs"))
+                .then_with(|| a.current_tier.cmp(&b.current_tier)),
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (None, None) => a
+                .current_tier
+                .cmp(&b.current_tier)
+                .then_with(|| a.current_rr.cmp(&b.current_rr)),
+        }
+    })?;
+    let name = compact_player_name(top, index, labels, fallback_prefix);
+    let rank = rank_label(top.current_tier);
+    if let Some(stats) = recent
+        .get(&top.puuid)
+        .filter(|stats| recent_number(stats, "matches") > 0.0)
+    {
+        let kills = recent_number(stats, "kills");
+        let deaths = recent_number(stats, "deaths");
+        let kd = format_decimal(kills / deaths.max(1.0), 2);
+        let acs = format_decimal(recent_number(stats, "acs"), 0);
+        let wr = format_percent(recent_number(stats, "winRate"));
+        Some(format!("{name} ({rank}, K/D {kd}, ACS {acs}, WR {wr})"))
+    } else {
+        Some(format!("{name} ({rank})"))
+    }
+}
+
 fn add_team_values(
     prefix: &str,
     players: &[&TemplatePlayer],
     recent: &HashMap<String, Value>,
     labels: &ContentLabels,
+    lobby_avg_tier: Option<f64>,
     values: &mut HashMap<String, String>,
 ) {
+    let fallback_prefix = if prefix == "enemy_team" {
+        "Enemy"
+    } else {
+        "Ally"
+    };
+    let side_prefix = if prefix == "enemy_team" {
+        "enemy"
+    } else {
+        "ally"
+    };
     values.insert(format!("{prefix}_count"), players.len().to_string());
     let names: Vec<_> = players
         .iter()
@@ -507,6 +879,33 @@ fn add_team_values(
     }
     if let Some(rank) = average_rank(players) {
         values.insert(format!("{prefix}_rank"), rank);
+    }
+    if let Some(peak) = highest_peak_rank(players) {
+        values.insert(format!("{prefix}_peak_rank"), peak);
+    }
+    if let Some(parties) = format_team_parties(players, labels, fallback_prefix) {
+        values.insert(format!("{side_prefix}_parties"), parties);
+    }
+    if let Some(roster) =
+        format_team_roster(players, recent, labels, lobby_avg_tier, fallback_prefix)
+    {
+        values.insert(format!("{prefix}_roster"), roster);
+    }
+    if prefix == "enemy_team" {
+        if let Some(top) = format_top_player(players, recent, labels, fallback_prefix) {
+            values.insert("enemy_top_player".into(), top);
+        }
+        let entries: Vec<_> = players
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, player)| ("Enemy", index, player))
+            .collect();
+        if let Some(sweaty) =
+            format_sweaty_entries(&entries, recent, labels, lobby_avg_tier, false)
+        {
+            values.insert("enemy_sweaty".into(), sweaty);
+        }
     }
     team_recent_values(prefix, players, recent, values);
 }
@@ -561,9 +960,28 @@ fn values_from_context(
         );
     }
 
+    let lobby_avg_tier = lobby_average_tier(snapshot);
     let (allies, enemies) = team_sides(snapshot);
-    add_team_values("ally_team", &allies, recent, labels, &mut values);
-    add_team_values("enemy_team", &enemies, recent, labels, &mut values);
+    add_team_values("ally_team", &allies, recent, labels, lobby_avg_tier, &mut values);
+    add_team_values("enemy_team", &enemies, recent, labels, lobby_avg_tier, &mut values);
+    let lobby_entries: Vec<_> = enemies
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(index, player)| ("Enemy", index, player))
+        .chain(
+            allies
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(index, player)| ("Ally", index, player)),
+        )
+        .collect();
+    if let Some(lobby_sweaty) =
+        format_sweaty_entries(&lobby_entries, recent, labels, lobby_avg_tier, true)
+    {
+        values.insert("lobby_sweaty".into(), lobby_sweaty);
+    }
 
     if let Some(me) = snapshot.players.iter().find(|player| player.is_self) {
         if let Some(name) = riot_id(me) {
@@ -597,11 +1015,16 @@ fn is_recent_variable(id: &str) -> bool {
             | "ally_team_acs"
             | "ally_team_dpr"
             | "ally_team_win_rate"
+            | "ally_team_roster"
             | "enemy_team_kd"
             | "enemy_team_kda"
             | "enemy_team_acs"
             | "enemy_team_dpr"
             | "enemy_team_win_rate"
+            | "enemy_team_roster"
+            | "enemy_top_player"
+            | "enemy_sweaty"
+            | "lobby_sweaty"
     )
 }
 
@@ -613,11 +1036,14 @@ fn requested_recent_puuids(plan: &TemplatePlan, snapshot: &TemplateSnapshot) -> 
     let wants_allies = plan
         .variables
         .iter()
-        .any(|id| id.starts_with("ally_team_") && is_recent_variable(id));
-    let wants_enemies = plan
-        .variables
-        .iter()
-        .any(|id| id.starts_with("enemy_team_") && is_recent_variable(id));
+        .any(|id| (id.starts_with("ally_team_") || id == "lobby_sweaty") && is_recent_variable(id));
+    let wants_enemies = plan.variables.iter().any(|id| {
+        (id.starts_with("enemy_team_")
+            || id == "enemy_top_player"
+            || id == "enemy_sweaty"
+            || id == "lobby_sweaty")
+            && is_recent_variable(id)
+    });
     let (allies, enemies) = team_sides(snapshot);
     snapshot
         .players
@@ -854,6 +1280,24 @@ pub(crate) async fn resolve_custom_messages(
         messages, &snapshot, &recent, &labels,
     ))
     .await)
+}
+
+/// Resolves the current match's `queueId` for lifecycle queue-scope filtering.
+/// Prefers live XMPP presence (zero API cost), then cached Live Game snapshot,
+/// falling back to one snapshot load (which warms the cache for template rendering).
+pub(crate) async fn current_queue_id(app: &AppHandle) -> Option<String> {
+    if let Some(queue_id) = crate::presence_proxy::presence_match_state().queue_id {
+        return Some(queue_id);
+    }
+    if let Some(stored) = app.state::<live::LiveCache>().recent_snapshot() {
+        if let Some(snapshot) = TemplateSnapshot::from_value(&stored) {
+            return Some(snapshot.queue_id);
+        }
+    }
+    let deadline = tokio::time::Instant::now() + TEMPLATE_RESOLUTION_TIMEOUT;
+    load_snapshot(app, deadline, false)
+        .await
+        .map(|snapshot| snapshot.queue_id)
 }
 
 pub(crate) async fn resolve_custom_message(app: &AppHandle, message: &str) -> String {
@@ -1362,6 +1806,49 @@ mod tests {
         assert_eq!(mode_label("brandnewmode"), "brandnewmode");
         assert_eq!(values["phase"], "Agent Select");
         assert_eq!(values["roster_count"], "4");
+        assert_eq!(
+            values["enemy_top_player"],
+            "Jett (Platinum 1, K/D 1.24, ACS 238, WR 54%)"
+        );
+        assert_eq!(values["enemy_parties"], "All solo");
+        let enemy_lines: Vec<_> = values["enemy_team_roster"].lines().collect();
+        assert_eq!(enemy_lines.len(), 2);
+        assert!(enemy_lines.iter().any(|line| line.contains("Jett: Plat 1") && line.contains("K/D 1.24 ACS 238 WR 54%")));
+        assert!(values["ally_team_roster"].contains("Sage (You): Dia 1 62RR"));
+        assert_eq!(values["enemy_sweaty"], "None spotted");
+    }
+
+    #[test]
+    fn sweaty_detection_flags_smurfs_peak_gaps_and_high_carry_form() {
+        let mut snap = snapshot();
+        // Make enemy Jett a low-level smurf with high KD/ACS, and enemy Omen a big peak-rank gap.
+        for player in &mut snap.players {
+            if player.puuid == "enemy" {
+                player.level = Some(24);
+                player.peak_tier = 24; // Immortal 1 peak in Plat 1
+            }
+            if player.character_id == "omen" {
+                player.current_tier = 15;
+                player.peak_tier = 22; // Ascendant 2 peak in Plat 1 (+7 gap)
+            }
+        }
+        let recent = HashMap::from([(
+            "enemy".into(),
+            json!({ "matches": 5, "kills": 110, "deaths": 70, "assists": 20, "kd": 1.57, "winRate": 80.0, "acs": 284.0, "dpr": 182.0 }),
+        )]);
+        let labels = ContentLabels {
+            agents: HashMap::from([
+                ("jett".into(), "Jett".into()),
+                ("omen".into(), "Omen".into()),
+            ]),
+            maps: HashMap::new(),
+        };
+        let values = values_from_context(&snap, &recent, &labels);
+        assert!(values["enemy_sweaty"].contains("Jett [Lv24] (K/D 1.57, ACS 284)"));
+        assert!(values["enemy_sweaty"].contains("Omen [pk Asc 2]"));
+        assert!(values["lobby_sweaty"].contains("[Enemy] Jett [Lv24]"));
+        assert!(values["enemy_team_roster"].contains("[!] Jett:"));
+        assert!(values["enemy_team_roster"].contains("[!] Omen:"));
     }
 
     #[test]

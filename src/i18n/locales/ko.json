@@ -26,7 +26,46 @@
     "loginRequired": "Bloomline을 보려면 로그인하세요",
     "loginDescription": "Riot 클라이언트에 로그인하여 요원 성장 정보와 통계를 확인하세요.",
     "empty": "Bloomline 성장 정보가 없습니다",
-    "emptyDescription": "Riot에서 이 계정의 요원 성장 정보를 반환하지 않았습니다."
+    "emptyDescription": "Riot에서 이 계정의 요원 성장 정보를 반환하지 않았습니다.",
+    "actLevels": "액트 레벨",
+    "actLevelLabel": "액트 레벨 {{level}}",
+    "lifetimeLevel": "누적 레벨",
+    "lifetimeShort": "누적 {{level}}",
+    "lastActLevel": "지난 액트 레벨",
+    "mpProgress": "{{current}} / {{target}} MP",
+    "mpAmount": "{{amount}} MP",
+    "maxActLevel": "최대 액트 레벨",
+    "upgradeUnlocked": "이번 액트에서 잠금 해제됨",
+    "upgradeCarried": "지난 액트에서 유지됨",
+    "upgradeLocked": "잠김",
+    "portraitUpgradeNote": "액트 레벨 1, 4, 7, 10에 도달할 때마다 초상화 업그레이드가 잠금 해제됩니다. 지난 액트에서 달성한 업그레이드는 초상화에 유지되며, 이번 액트 레벨 1부터 레벨이 표시됩니다.",
+    "actResetNote": "액트 레벨은 매 액트마다 초기화됩니다. 누적 레벨은 초기화되지 않습니다.",
+    "rewardTrack": "보상 트랙",
+    "lifetimeLevelLabel": "누적 레벨 {{level}}",
+    "stageReached": "달성됨",
+    "stageNotReached": "미달성",
+    "rewardTrackFooter": "요원이 해당 누적 레벨에 도달하면 VALORANT에서 킹덤 크레딧으로 이 보상을 구매할 수 있습니다.",
+    "rewardSpray": "스프레이",
+    "rewardPlayerTitle": "플레이어 칭호",
+    "rewardPlayerCard": "플레이어 카드",
+    "rewardQuote": "대사",
+    "rewardSidearmSkin": "보조 무기 스킨",
+    "rewardGunBuddy": "총기 장식",
+    "rewardAgentPose": "요원 포즈",
+    "rewardAnimatedMasteryCard": "애니메이션 숙련도 카드",
+    "rewardFrame2": "프레임 II",
+    "rewardFrame3": "프레임 III",
+    "rewardFrame4": "프레임 IV",
+    "rewardRoleBackground": "역할 배경",
+    "rewardValorantBackground": "VALORANT 배경",
+    "rewardLoreBackground": "스토리 배경",
+    "rewardStatKd": "통계: K/D",
+    "rewardStatMvps": "통계: MVP",
+    "rewardStatHeadshots": "통계: 헤드샷",
+    "rewardStatFirstBloods": "통계: 선취점",
+    "rewardStatWinRate": "통계: 승률",
+    "rewardStatClutches": "통계: 클러치",
+    "rewardStatAces": "통계: 에이스"
   },
   "nav": {
     "bloomline": "Bloomline",
@@ -941,6 +980,11 @@
       "enemy_team_count": "표시된 상대 플레이어 수",
       "enemy_team_names": "표시된 상대 Riot ID",
       "enemy_team_agents": "상대 팀이 선택한 요원",
+      "enemy_team_peak_rank": "상대 팀 최고 티어",
+      "enemy_top_player": "최근 ACS·티어 기준 최강 상대 플레이어",
+      "enemy_sweaty": "주의해야 할 상대 (고 KD/ACS, 저레벨 부계, 최고 티어 격차)",
+      "enemy_parties": "감지된 상대 파티(듀오/트리오 등)",
+      "enemy_team_roster": "상대 플레이어별 상세 스탯 (1명당 1줄 분할 전송)",
       "ally_team_kd": "아군 팀의 최근 K/D 비율",
       "ally_team_kda": "아군 팀의 최근 평균 킬/데스/어시스트",
       "ally_team_acs": "아군 팀의 평균 전투 점수",
@@ -950,6 +994,9 @@
       "ally_team_count": "표시된 아군 플레이어 수",
       "ally_team_names": "표시된 아군 Riot ID",
       "ally_team_agents": "아군 팀이 선택한 요원",
+      "ally_team_peak_rank": "아군 팀 최고 티어",
+      "ally_parties": "감지된 아군 파티(듀오/트리오 등)",
+      "ally_team_roster": "아군 플레이어별 상세 스탯 (1명당 1줄 분할 전송)",
       "my_name": "내 Riot ID",
       "my_agent": "내가 선택한 요원",
       "my_rank": "내 현재 랭크",
@@ -966,7 +1013,8 @@
       "phase": "파티, 요원 선택 또는 진행 중인 게임 단계",
       "server": "현재 경기 서버",
       "roster_count": "표시된 전체 플레이어 수",
-      "server_name": "서버 데이터센터 이름"
+      "server_name": "서버 데이터센터 이름",
+      "lobby_sweaty": "양 팀 전체 주의 플레이어 (부계·티어 격차·고 KD/ACS)"
     },
     "customTriggerRequired": ".gg 같은 트리거를 입력하세요",
     "customTriggerReserved": "예약된 트리거입니다.",
@@ -981,7 +1029,92 @@
     "clients": "연결된 클라이언트",
     "endpoint": "엔드포인트",
     "launchBlocked": "트레이 아이콘까지 Riot 클라이언트를 완전히 종료한 뒤 실행하세요.",
+    "diagnoseTitle": "연결 진단",
+    "diagnoseDesc": "로컬 릴레이, Riot 클라이언트 연결, DNS 및 Riot 채팅 TLS 연결을 확인합니다.",
+    "diagnose": "진단",
+    "diagnosing": "진단 중…",
+    "diagnoseLogs": "로그",
+    "diagnoseCopy": "보고서 복사",
+    "diagnoseCopied": "복사됨",
+    "diagnoseFailed": "진단에 실패했습니다.",
+    "diagnoseCheck": {
+      "configServer": "설정 서버",
+      "relayServer": "XMPP 릴레이",
+      "riotClient": "Riot 클라이언트",
+      "upstreamDns": "Riot 채팅 DNS",
+      "upstreamReach": "Riot 채팅 TLS"
+    },
     "customNew": "새 명령",
+    "customEnable": "명령 켜기",
+    "customDisable": "명령 끄기",
+    "customLifecycleChannelExists": "해당 이벤트와 대상 채널에 이미 명령이 있습니다.",
+    "customLifecycleLimit": "이벤트당 최대 {{max}}개의 명령을 추가할 수 있습니다.",
+    "customMatchEndSnapshotNote": "경기 종료 메시지는 경기 시작 시점 스냅샷을 사용합니다.",
+    "customQueueScopeLabel": "모드",
+    "customQueueScope": {
+      "all": "모든 모드",
+      "standard": "일반 경기 (데스매치·사용자 지정 제외)",
+      "competitive": "경쟁전만"
+    },
+    "customQueueScopeShort": {
+      "all": "전체",
+      "standard": "일반",
+      "competitive": "경쟁전"
+    },
+    "customStarterPack": "추천 묶음 추가",
+    "customStarterPackAdded": "추천 묶음 추가됨",
+    "referenceShow": "목록 펼치기",
+    "referenceHide": "목록 접기",
+    "messagePreview": "미리보기",
+    "messagePreviewSplit": "미리보기 ({{count}}개 메시지)",
+    "messagePreviewOverLimit": "Riot 채팅 글자 수 제한을 넘을 수 있습니다",
+    "splitButton": "분할",
+    "splitHint": "|| 를 넣어 여러 메시지로 나누어 보냅니다.",
+    "customPresetsTitle": "프리셋",
+    "customPresetsDesc": "클릭해서 추가하고 언제든 편집하세요.",
+    "customPresetAdded": "추가됨",
+    "customPreset": {
+      "pregameScout": {
+        "title": "요원 선택 아군 상세 분석",
+        "desc": "맵, 아군 평균·파티 및 팀원별 스탯을 여러 귓속말로 나누어 보냅니다."
+      },
+      "matchScout": {
+        "title": "경기 시작 상세 스카우트",
+        "desc": "양 팀 비교, 주의 상대(부계/캐리), 파티 및 상대 플레이어별 스탯을 분할 귓속말로 보냅니다."
+      },
+      "autoGlhf": {
+        "title": "자동 GLHF",
+        "desc": "경기 시작 시 전체 채팅에 자동으로 gl hf!를 보냅니다."
+      },
+      "autoGg": {
+        "title": "자동 GG",
+        "desc": "경기 종료 시 전체 채팅에 자동으로 gg wp!를 보냅니다."
+      },
+      "partyScout": {
+        "title": "상대 스카우트 공유",
+        "desc": "상대 평균 랭크·KD·ACS·승률을 파티 채팅에 공유합니다."
+      },
+      "enemyComp": {
+        "title": "상대 명단 & 주의 유저",
+        "desc": "주의 상대(부계/캐리), 파티, 상대 플레이어별 랭크·KD·ACS·승률을 분할 귓속말로 확인합니다."
+      },
+      "nt": {
+        "title": "나이스 트라이",
+        "desc": "팀 채팅에 격려 메시지를 보냅니다."
+      },
+      "tranTeam": {
+        "title": "팀 채팅 5줄 번역",
+        "desc": "최근 팀 채팅 5줄을 번역해 귓속말로 받습니다."
+      },
+      "tranAll": {
+        "title": "전체 채팅 5줄 번역",
+        "desc": "최근 전체 채팅 5줄을 번역해 귓속말로 받습니다."
+      },
+      "myStats": {
+        "title": "내 스탯 보기",
+        "desc": "내 랭크, RR, KD, ACS, 승률을 귓속말로 보냅니다."
+      }
+    },
     "customEmpty": "아직 사용자 명령이 없습니다.",
     "customTriggerLabel": "트리거",
     "customActionLabel": "동작",

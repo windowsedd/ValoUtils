@@ -337,6 +337,7 @@ pub fn run() {
             commands::riot_launch::client_config_status,
             commands::riot_launch::client_config_start,
             commands::riot_launch::client_config_stop,
+            commands::riot_launch::relay_diagnose,
             commands::presence::presence_status_get,
             commands::presence::presence_status_set,
             commands::presence::presence_cert_import,

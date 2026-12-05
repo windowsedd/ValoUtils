@@ -43,6 +43,7 @@ export type AgentAsset = {
   portrait?: string | null;
   background?: string | null;
   gradient?: string[];
+  role?: { name: Localized; icon: string | null } | null;
 };
 export type SkinAsset = { name: Localized; icon: string };
 export type TierAsset = {
@@ -115,6 +116,9 @@ const loadAgents = (refresh: boolean): Promise<Map<string, AgentAsset>> =>
           gradient: Array.isArray(a.backgroundGradientColors)
             ? a.backgroundGradientColors.filter((c: unknown): c is string => typeof c === "string")
             : [],
+          role: a.role?.displayName
+            ? { name: a.role.displayName, icon: a.role.displayIcon ?? null }
+            : null,
         });
       }
       return map;

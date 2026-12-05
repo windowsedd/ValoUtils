@@ -63,6 +63,64 @@ describe("Bloomline content", () => {
     expect(markup).toContain("Stat slot 1");
   });
 
+  test("renders hero banner, Act Levels progress, carried Portrait Upgrades, countdown and Reward Track", () => {
+    const now = Date.UTC(2026, 11, 5, 12, 0, 0);
+    const end = now + (31 * 86_400 + 8 * 3_600 + 60 + 57) * 1_000;
+    const clove: BloomlineAgent = {
+      agentId: "clove",
+      level: 5,
+      previousLevel: 8,
+      longLevel: 13,
+      points: 10_016,
+      stats: [],
+    };
+    const markup = renderToStaticMarkup(
+      <I18nextProvider i18n={i18n}>
+        <BloomlineContent
+          agents={[clove]}
+          assets={
+            new Map([
+              [
+                "clove",
+                {
+                  name: "Clove",
+                  icon: "https://example.invalid/icon.png",
+                  portrait: "https://example.invalid/portrait.png",
+                  gradient: ["4b1d80ff", "0f1923ff", "c347c7ff"],
+                  role: { name: "Controller", icon: null },
+                },
+              ],
+            ])
+          }
+          selectedId="clove"
+          onSelect={() => {}}
+          detail={clove}
+          detailLoading={false}
+          detailError={null}
+          onRetry={() => {}}
+          actEndMillis={end}
+          nowMillis={now}
+        />
+      </I18nextProvider>,
+    );
+    expect(markup).toContain("Controller");
+    expect(markup).toContain("31d 8:01:57");
+    expect(markup).toContain("10,016 / 13,800 MP");
+    expect(markup).toContain('data-portrait-upgrade="1" data-status="unlocked"');
+    expect(markup).toContain('data-portrait-upgrade="4" data-status="unlocked"');
+    expect(markup).toContain('data-portrait-upgrade="7" data-status="carried"');
+    expect(markup).toContain('data-portrait-upgrade="10" data-status="locked"');
+    expect(markup).toContain('data-tier-effect="10"');
+    expect(markup).toContain("Last Act&#x27;s Level");
+    expect(markup).toContain('data-reward-stage="5" data-stage-reached="true"');
+    expect(markup).toContain('data-reward-stage="10" data-stage-reached="true"');
+    expect(markup).toContain('data-reward-stage="15" data-stage-reached="false"');
+    expect(markup).toContain('data-reward-stage="30" data-stage-reached="false"');
+    expect(markup).toContain("Sidearm Skin");
+    expect(markup).toContain("Animated Mastery Card");
+    expect(markup).toContain("8,000");
+  });
+
   test("distinguishes unavailable stats from an empty equipped list", () => {
     expect(render({ ...agent, stats: null })).toContain(en.bloomline.statsUnavailable);
     expect(render({ ...agent, stats: [] })).toContain(en.bloomline.noStats);
