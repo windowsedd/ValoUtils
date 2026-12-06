@@ -20,6 +20,7 @@ import {
 	chatRoomMembers,
 	chatRosterIdentities,
 	chatSenderIdentity,
+	formatFriendStatus,
 	type ComposerCommandHint,
 } from "./chat/chat-model";
 import { ChatThread, type ChatThreadSender } from "./chat/chat-thread";
@@ -192,7 +193,7 @@ const Chat = () => {
 	);
 	const [maps, setMaps] = useState<Map<string, MapAsset> | null>(null);
 	useEffect(() => {
-		if (!viewingSaved || maps) return;
+		if (maps) return;
 		let cancelled = false;
 		getMaps()
 			.then((loaded) => {
@@ -202,7 +203,7 @@ const Chat = () => {
 		return () => {
 			cancelled = true;
 		};
-	}, [viewingSaved, maps]);
+	}, [maps]);
 	const channelLabels = {
 		friends: t("chat.scopeFriends"),
 		party: t("chat.scopeParty"),
@@ -242,7 +243,7 @@ const Chat = () => {
 				};
 			});
 	const threadSubtitle = controller.selectedFriendConversation
-		? friendStatusLabels[controller.selectedFriendConversation.statusKey]
+		? formatFriendStatus(controller.selectedFriendConversation, friendStatusLabels, maps).fullText
 		: roomMembers.length > 0
 			? `${channelLabels[channel]} · ${t("chat.playerCount", { count: roomMembers.length })}`
 			: channelLabels[channel];
@@ -574,6 +575,7 @@ const Chat = () => {
 						</button>
 					}
 					statusLabels={friendStatusLabels}
+					maps={maps}
 					search={controller.conversationSearch}
 					searchLabel={t("chat.searchConversations")}
 					emptyLabel={t("chat.noConversations")}
@@ -742,6 +744,8 @@ const Chat = () => {
 					checking: t("friends.checking"),
 					reconnecting: t("friends.reconnecting"),
 				}}
+				statusLabels={friendStatusLabels}
+				maps={maps}
 				canChat={controller.canOpenFriendChat}
 				canInvite={(friend) => friend.isOnline}
 				canJoin={(friend) =>

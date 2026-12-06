@@ -1,16 +1,24 @@
-import type { FriendConversation, FriendGameStatus } from "./chat-model";
-import { formatClock } from "./chat-model";
+import type { FriendConversation, FriendGameStatus, FriendStatusScore } from "./chat-model";
+import { formatClock, formatFriendStatus } from "./chat-model";
 import { FaMagnifyingGlass } from "react-icons/fa6";
 import { PlayerCardAvatar } from "./player-card-avatar";
+import type { MapAsset } from "@/util/valorant-assets";
 import type { ReactNode } from "react";
 import { ChatListSkeleton } from "./chat-skeleton";
 
 export type FriendStatusLabels = Record<FriendGameStatus, string>;
 
+const scoreToneClass: Record<FriendStatusScore["tone"], string> = {
+	pos: "text-(--signal-pos)",
+	neg: "text-(--signal-neg)",
+	neutral: "text-(--text-secondary)",
+};
+
 export const ChatConversationList = ({
 	conversations,
 	selectedCid,
 	statusLabels,
+	maps,
 	search,
 	searchLabel,
 	emptyLabel,
@@ -25,6 +33,7 @@ export const ChatConversationList = ({
 	conversations: FriendConversation[];
 	selectedCid: string | null;
 	statusLabels: FriendStatusLabels;
+	maps?: Map<string, MapAsset> | null;
 	search: string;
 	searchLabel: string;
 	emptyLabel: string;
@@ -62,6 +71,7 @@ export const ChatConversationList = ({
 				conversations.map((conversation) => {
 					const selected = selectedCid === conversation.cid;
 					const unread = conversation.unreadCount > 0;
+					const status = formatFriendStatus(conversation, statusLabels, maps);
 					return (
 						// The unread badge is its own button, so it sits beside the row's
 						// button rather than inside it (a button can't hold a button).
@@ -91,8 +101,30 @@ export const ChatConversationList = ({
 										</span>
 									</span>
 									<span className={`mt-0.5 flex items-center gap-2 ${unread ? "pr-7" : ""}`}>
-										<span className="min-w-0 flex-1 truncate text-[11px] text-(--text-muted)">
-											{statusLabels[conversation.statusKey]}
+										<span
+											title={status.fullText}
+											className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-(--text-muted)"
+										>
+											<span className="truncate">{status.text}</span>
+											{status.score && (
+												<>
+													<span aria-hidden="true" className="shrink-0">·</span>
+													<span
+														data-match-score=""
+														className={`shrink-0 font-semibold tabular-nums ${scoreToneClass[status.score.tone]}`}
+													>
+														{status.score.ally}–{status.score.enemy}
+													</span>
+												</>
+											)}
+											{status.customStatus && (
+												<>
+													<span aria-hidden="true" className="shrink-0">·</span>
+													<span data-custom-status="" className="min-w-0 truncate">
+														{status.customStatus}
+													</span>
+												</>
+											)}
 										</span>
 									</span>
 								</span>
