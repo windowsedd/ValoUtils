@@ -14,6 +14,7 @@ import { RemoteSettings } from "@/components/remote-settings";
 import { MatchDbSettings } from "@/components/match-db-settings";
 import { Switch } from "@/components/ui/switch";
 import { PageHeader, PageTabs, pageBodyClass } from "@/components/section-card";
+import { TabPanelContent } from "@/util/motion";
 import { useConfiguredRoutes } from "@/components/router";
 import SwaggerPage from "@/pages/SwaggerPage";
 import McpDocsPage from "@/pages/McpDocsPage";
@@ -356,6 +357,7 @@ const applyClientInfo = (msg: any) => {
     };
 
 	const [tab, setTab] = useState<SettingsTab>(readStoredTab);
+	const [instantTab, setInstantTab] = useState(false);
 	const chooseTab = (next: SettingsTab) => {
 		setTab(next);
 		try {
@@ -364,6 +366,7 @@ const applyClientInfo = (msg: any) => {
 			/* Remembering the tab is a convenience. */
 		}
 	};
+	const tabIndex = SETTINGS_TABS.findIndex(([id]) => id === tab);
 
 	if (view === "api-reference") return <SwaggerPage onBack={() => setView("settings")} />;
 	if (view === "mcp-docs") return <McpDocsPage onBack={() => setView("settings")} />;
@@ -379,12 +382,19 @@ const applyClientInfo = (msg: any) => {
 						tabs={SETTINGS_TABS.map(([id, key]) => ({ id, label: t(key) }))}
 						value={tab}
 						onChange={chooseTab}
+						onInputModality={(modality) => setInstantTab(modality === "keyboard")}
 					/>
 				}
 			/>
 
 			<div className={pageBodyClass}>
-			<div data-settings-tab={tab} className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+			<TabPanelContent
+				activeKey={tab}
+				index={tabIndex}
+				instant={instantTab}
+				className="mx-auto flex w-full max-w-3xl flex-col gap-5"
+			>
+			<div data-settings-tab={tab} className="flex w-full flex-col gap-5">
 			{tab === "general" && (
 				<>
 				<SettingsGroup title={t("settings.groupLanguage")}>
@@ -957,6 +967,7 @@ const applyClientInfo = (msg: any) => {
 				</>
 			)}
 			</div>
+			</TabPanelContent>
 			</div>
 		</div>
 	);

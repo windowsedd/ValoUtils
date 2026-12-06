@@ -122,6 +122,13 @@
 
 	--scrollbar-thumb: #3a3a40;
 	--scrollbar-track: transparent;
+
+	/* Named motion tokens (charles-ux-animation) */
+	--ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
+	--ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+	--duration-press: 150ms;
+	--duration-tab: 200ms;
+	--duration-page: 220ms;
 }
 
 * {
@@ -266,7 +273,13 @@ h6 {
 }
 
 .animate-fade-in {
-	animation: fadeIn 0.18s ease forwards;
+	animation: fadeIn 180ms var(--ease-enter) forwards;
+}
+
+/* Pages hosted inside Router's directional TabPanelContent ride in with the
+   sheet in one piece rather than double-fading. */
+.page-sheet-motion .animate-fade-in {
+	animation: none;
 }
 
 ::-webkit-scrollbar {
@@ -322,20 +335,20 @@ h6 {
  * ------------------------------------------------------------------------- */
 button,
 [role="button"] {
-	transition: scale 90ms ease-out;
+	transition: scale var(--duration-press) var(--ease-enter);
 }
 
 button:not(:disabled):not([aria-disabled="true"]):not(.press-flat):active,
 button:not(:disabled):not([aria-disabled="true"]):not(.press-flat)[data-pressed="true"],
 [role="button"]:not([aria-disabled="true"]):not(.press-flat):active {
-	scale: 0.96;
+	scale: 0.97;
 }
 
-/* Icon-only tiles are small enough that 0.96 barely reads — dip them further.
-   Qualified with `button` so this outranks the generic rule above. */
+/* Icon-only tiles are small enough that 0.97 barely reads — dip them slightly further
+   while staying above the 0.95 floor. */
 button.press-tile:not(:disabled):not([aria-disabled="true"]):not(.press-flat):active,
 button.press-tile:not(:disabled):not([aria-disabled="true"]):not(.press-flat)[data-pressed="true"] {
-	scale: 0.92;
+	scale: 0.95;
 }
 
 .press-flat:not(:disabled):active,

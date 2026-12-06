@@ -1,5 +1,7 @@
-import { Children, useState, type ReactNode } from "react";
+import { Children, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { LuChevronDown } from "react-icons/lu";
+import { MOTION, nextTabIndex, resolveTransition } from "@/util/motion";
 
 /**
  * The card that carries every list in the app — Friends, Profiles, Matches,
@@ -169,50 +171,101 @@ export const PageHeader = ({
 );
 
 /**
- * Underline tabs for the PageHeader `tabs` slot. The active tab is marked by
- * an accent rule sitting on the header hairline.
+ * Underline tabs for the PageHeader `tabs` slot. The active tab's accent rule
+ * glides across the header hairline on a bounce-free spring when clicked, and
+ * snaps immediately for keyboard navigation and prefers-reduced-motion.
  */
 export const PageTabs = <T extends string>({
 	tabs,
 	value,
 	onChange,
+	onInputModality,
 	label,
 }: {
 	/** `count` adds a small number after the label (e.g. Lock order 3). */
 	tabs: { id: T; label: string; icon?: ReactNode; count?: number }[];
 	value: T | null;
 	onChange: (id: T) => void;
+	/** Optional callback telling the parent whether a switch came from pointer or keyboard. */
+	onInputModality?: (modality: "pointer" | "keyboard") => void;
 	label: string;
-}) => (
-	<div role="tablist" aria-label={label} className="command-rail-scroll flex gap-5 overflow-x-auto px-6">
-		{tabs.map((tab) => {
-			const active = tab.id === value;
-			return (
-				<button
-					key={tab.id}
-					type="button"
-					role="tab"
-					aria-selected={active}
-					data-page-tab={tab.id}
-					onClick={() => onChange(tab.id)}
-					className={`page-tab press-flat relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium outline-none transition-colors duration-150 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full focus-visible:text-(--text-primary) ${
-						active
-							? "text-(--text-primary) after:bg-(--accent)"
-							: "text-(--text-muted) after:bg-transparent hover:text-(--text-secondary)"
-					}`}
-				>
-					{tab.icon && <span className="text-[13px] [&_svg]:block">{tab.icon}</span>}
-					{tab.label}
-					{tab.count !== undefined && (
-						<span className="min-w-4.5 rounded-full bg-(--control) px-1.5 text-center font-mono text-[10px] leading-4 text-(--text-secondary) [font-variant-numeric:tabular-nums]">
-							{tab.count}
-						</span>
-					)}
-				</button>
-			);
-		})}
-	</div>
-);
+}) => {
+	const groupId = useId();
+	const reducedMotion = useReducedMotion();
+	const [instant, setInstant] = useState(false);
+	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const indicatorTransition = resolveTransition(MOTION.tabIndicator, {
+		reducedMotion,
+		instant,
+	});
+
+	const handlePointerSelect = (id: T) => {
+		setInstant(false);
+		onInputModality?.("pointer");
+		onChange(id);
+	};
+
+	const handleKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
+		const next = nextTabIndex(index, tabs.length, event.key, "horizontal");
+		if (next === null) return;
+		event.preventDefault();
+		const target = tabs[next];
+		if (!target) return;
+		setInstant(true);
+		onInputModality?.("keyboard");
+		onChange(target.id);
+		tabRefs.current[next]?.focus();
+	};
+
+	const hasActive = tabs.some((tab) => tab.id === value);
+
+	return (
+		<LayoutGroup id={groupId}>
+			<div role="tablist" aria-label={label} className="command-rail-scroll flex gap-5 overflow-x-auto px-6">
+				{tabs.map((tab, index) => {
+					const active = tab.id === value;
+					return (
+						<button
+							key={tab.id}
+							ref={(element) => {
+								tabRefs.current[index] = element;
+							}}
+							type="button"
+							role="tab"
+							aria-selected={active}
+							tabIndex={active || (!hasActive && index === 0) ? 0 : -1}
+							data-page-tab={tab.id}
+							onClick={() => handlePointerSelect(tab.id)}
+							onKeyDown={handleKeyDown(index)}
+							className={`page-tab press-flat relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium outline-none transition-colors duration-150 focus-visible:text-(--text-primary) ${
+								active
+									? "text-(--text-primary)"
+									: "text-(--text-muted) hover:text-(--text-secondary)"
+							}`}
+						>
+							{tab.icon && <span className="text-[13px] [&_svg]:block">{tab.icon}</span>}
+							{tab.label}
+							{tab.count !== undefined && (
+								<span className="min-w-4.5 rounded-full bg-(--control) px-1.5 text-center font-mono text-[10px] leading-4 text-(--text-secondary) [font-variant-numeric:tabular-nums]">
+									{tab.count}
+								</span>
+							)}
+							{active && (
+								<motion.span
+									layoutId={`${groupId}-indicator`}
+									aria-hidden="true"
+									data-tab-indicator=""
+									transition={indicatorTransition}
+									className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-(--accent)"
+								/>
+							)}
+						</button>
+					);
+				})}
+			</div>
+		</LayoutGroup>
+	);
+};
 
 /**
  * Two-pane page body: a fixed summary column on the left and a scrolling main

@@ -6,6 +6,7 @@ import RiotStatusBar from "@/components/riot-status-bar";
 import { NavbarRail } from "@/components/navbar-rail";
 import { RouteErrorBoundary } from "@/components/route-error-boundary";
 import { PlayerPageOverlay } from "@/components/player-page-overlay";
+import { TabPanelContent } from "@/util/motion";
 import { useTranslation } from "react-i18next";
 import { partitionNavbarRoutes } from "@/util/navbar-routes";
 import {
@@ -129,6 +130,16 @@ const Router = () => {
 		"settings",
 		showLogsTab,
 	);
+	const [instantNav, setInstantNav] = useState(false);
+	const orderedRouteIds = useMemo(
+		() => [
+			...directRoutes.map((route) => route.id),
+			...(logsRoute ? [logsRoute.id] : []),
+			...(settingsRoute ? [settingsRoute.id] : []),
+		],
+		[directRoutes, logsRoute, settingsRoute],
+	);
+	const activeRouteIndex = orderedRouteIds.indexOf(selectedId);
 
 	// Other parts of the app (e.g. valoutils:// links) ask for a page this way.
 	const goToRef = useRef(goTo);
@@ -136,13 +147,17 @@ const Router = () => {
 	useEffect(() => {
 		const onNavigate = (event: Event) => {
 			const routeId = (event as CustomEvent<{ routeId?: string }>).detail?.routeId;
-			if (routeId) goToRef.current(routeId);
+			if (routeId) {
+				setInstantNav(false);
+				goToRef.current(routeId);
+			}
 		};
 		window.addEventListener("valoutils:navigate", onNavigate);
 		return () => window.removeEventListener("valoutils:navigate", onNavigate);
 	}, []);
 
-	const selectRoute = (routeId: string) => {
+	const selectRoute = (routeId: string, modality: "pointer" | "keyboard" = "pointer") => {
+		setInstantNav(modality === "keyboard");
 		goTo(routeId);
 		invoke("analytics_track", { args: ["tab_change", JSON.stringify({ tab: routeId })] }).catch(reportIpcError);
 	};
@@ -171,7 +186,15 @@ const Router = () => {
 			/>
 			<main className="min-w-0 flex-1 py-2.5 pr-2.5 pl-2" data-page-frame="sheet">
 				<div className="page-sheet relative h-full overflow-hidden rounded-[16px] border border-(--border) bg-(--background)">
-					<div className="h-full overflow-y-auto">{page}</div>
+					<TabPanelContent
+						axis="y"
+						activeKey={selectedId}
+						index={activeRouteIndex}
+						instant={instantNav}
+						className="page-sheet-motion h-full overflow-y-auto"
+					>
+						{page}
+					</TabPanelContent>
 					{/* View profile pages sit over the page, which stays mounted for Back. */}
 					<PlayerPageOverlay key={selectedId} />
 				</div>

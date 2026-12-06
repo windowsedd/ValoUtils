@@ -5,6 +5,7 @@ import { ClientConfigWakeButton } from "@/components/client-config-wake-button";
 import { Switch } from "@/components/ui/switch";
 import { invoke } from "@tauri-apps/api/core";
 import { PageHeader, PageTabs, SectionCard, SectionRow, pageBodyClass } from "@/components/section-card";
+import { TabPanelContent } from "@/util/motion";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -1184,6 +1185,9 @@ const DummyBot = () => {
 		</div>
 	);
 
+	const botTabs = ["commands", "relay", "conversation", "reference"] as const;
+	const [instantTab, setInstantTab] = useState(false);
+
 	return <div className="flex h-full min-h-0 flex-col">
 		<PageHeader
 			icon={<LuBot className="text-lg" />}
@@ -1194,6 +1198,7 @@ const DummyBot = () => {
 					label={t("dummyBot.title")}
 					value={tab}
 					onChange={setTab}
+					onInputModality={(modality) => setInstantTab(modality === "keyboard")}
 					tabs={[
 						{ id: "commands", label: t("dummyBot.customTitle"), icon: <LuTerminal /> },
 						{ id: "relay", label: t("dummyBot.tabRelay"), icon: <LuRadioTower /> },
@@ -1206,7 +1211,10 @@ const DummyBot = () => {
 			{/* Always-visible relay state; the commands only run through it. */}
 			<button
 				type="button"
-				onClick={() => setTab("relay")}
+				onClick={() => {
+					setInstantTab(false);
+					setTab("relay");
+				}}
 				title={t("dummyBot.relayTitle")}
 				className="flex h-7 items-center gap-1.5 rounded-full border border-(--border) bg-(--control) px-2.5 text-[11px] transition-colors hover:bg-(--surface-hover)"
 			>
@@ -1217,10 +1225,17 @@ const DummyBot = () => {
 				)}
 			</button>
 		</PageHeader>
-		{tab === "commands" && commandsTab}
-		{tab === "relay" && relayTab}
-		{tab === "conversation" && <ConversationPanel botName={botName} />}
-		{tab === "reference" && referenceTab}
+		<TabPanelContent
+			activeKey={tab}
+			index={botTabs.indexOf(tab)}
+			instant={instantTab}
+			className="flex min-h-0 flex-1 flex-col"
+		>
+			{tab === "commands" && commandsTab}
+			{tab === "relay" && relayTab}
+			{tab === "conversation" && <ConversationPanel botName={botName} />}
+			{tab === "reference" && referenceTab}
+		</TabPanelContent>
 	</div>;
 };
 
