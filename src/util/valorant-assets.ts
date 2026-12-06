@@ -473,6 +473,7 @@ export type InventoryIndex = {
   accessoriesByItemId: Map<string, AccessoryRecord>;
   themes: Map<string, SkinTheme>;
   passRewardIds: Set<string>;
+  seasonContractIds: Set<string>;
 };
 
 let inventoryIndexPromise: Promise<InventoryIndex> | null = null;
@@ -513,6 +514,17 @@ const collectPassRewardIds = (contracts: readonly unknown[]): Set<string> => {
         if (typeof uuid === "string" && uuid) ids.add(uuid.toLowerCase());
       }
     }
+  }
+  return ids;
+};
+
+const collectSeasonContractIds = (contracts: readonly unknown[]): Set<string> => {
+  const ids = new Set<string>();
+  for (const contract of contracts) {
+    if (!contract || typeof contract !== "object") continue;
+    const entry = contract as { uuid?: unknown; content?: { relationType?: unknown } };
+    if (entry.content?.relationType !== "Season") continue;
+    if (typeof entry.uuid === "string" && entry.uuid) ids.add(entry.uuid.toLowerCase());
   }
   return ids;
 };
@@ -582,9 +594,15 @@ export const getInventoryIndex = (): Promise<InventoryIndex> => {
                 typeof level?.uuid === "string" ? level.uuid.toLowerCase() : "",
               )
               .filter(Boolean);
+            const chromaIds = (skin.chromas ?? [])
+              .map((chroma: { uuid?: string }) =>
+                typeof chroma?.uuid === "string" ? chroma.uuid.toLowerCase() : "",
+              )
+              .filter(Boolean);
             const record: SkinRecord = {
               skinId,
               levelIds,
+              chromaIds,
               name,
               icon,
               weaponId,
@@ -679,12 +697,14 @@ export const getInventoryIndex = (): Promise<InventoryIndex> => {
           );
         }
 
+        const contractList = Array.isArray(contracts) ? contracts : [];
         return {
           assets,
           skinsByItemId,
           accessoriesByItemId,
           themes,
-          passRewardIds: collectPassRewardIds(Array.isArray(contracts) ? contracts : []),
+          passRewardIds: collectPassRewardIds(contractList),
+          seasonContractIds: collectSeasonContractIds(contractList),
         };
       })
       .catch(() => ({
@@ -693,6 +713,7 @@ export const getInventoryIndex = (): Promise<InventoryIndex> => {
         accessoriesByItemId: new Map<string, AccessoryRecord>(),
         themes: new Map<string, SkinTheme>(),
         passRewardIds: new Set<string>(),
+        seasonContractIds: new Set<string>(),
       }));
   }
   return inventoryIndexPromise;

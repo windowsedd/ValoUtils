@@ -33,6 +33,12 @@ const requiredInventoryKeys = [
   "completeSets",
   "melee",
   "listPriceNote",
+  "vpUsed",
+  "rpUsed",
+  "vpUsedBreakdown",
+  "rpUsedBreakdown",
+  "inWallet",
+  "spendEstimateNote",
 ] as const;
 const requiredFilterKeys = ["skins", "sprays", "cards", "buddies", "titles", "flex"] as const;
 
@@ -60,6 +66,9 @@ describe("Inventory navigation and filters", () => {
     expect(page).toContain("sumSpend");
     expect(page).toContain("data-inventory-filter=");
     expect(page).toContain("data-inventory-item=");
+    expect(page).toContain("data-inventory-spend=");
+    expect(page).toContain("ownedChromaIds");
+    expect(page).toContain("premiumContractIds");
     expect(assets).toContain("/weapons?language=all");
     expect(assets).toContain("/themes?language=all");
     expect(assets).toContain("/sprays?language=all");

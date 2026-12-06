@@ -22,11 +22,20 @@ import { useTranslation } from "react-i18next";
 
 import { LuBoxes } from "react-icons/lu";
 
+type Wallet = {
+	valorantPoints: number;
+	radianite: number;
+	kingdomCredits: number;
+};
+
 type InventoryResponse = {
 	success: boolean;
 	code?: string;
 	error?: string;
 	items?: InventoryItem[];
+	ownedChromaIds?: string[];
+	premiumContractIds?: string[];
+	wallet?: Wallet | null;
 };
 
 const formatAmount = (amount: number) => amount.toLocaleString();
@@ -42,6 +51,9 @@ const ItemArt = ({ asset, className = "" }: { asset: SkinAsset | null; className
 
 const Inventory = ({ embedded = false }: { embedded?: boolean }) => {
 	const [items, setItems] = useState<InventoryItem[]>([]);
+	const [ownedChromaIds, setOwnedChromaIds] = useState<string[]>([]);
+	const [premiumContractIds, setPremiumContractIds] = useState<string[]>([]);
+	const [wallet, setWallet] = useState<Wallet | null>(null);
 	// Bumped when the login panel sees a Riot Client appear, so the fetch
 	// below re-runs without the user having to leave and re-enter the page.
 	const [reloadKey, setReloadKey] = useState(0);
@@ -77,6 +89,11 @@ const onResponse = (message: any) => {
 			setLoginRequired(false);
 			setError(null);
 			setItems(Array.isArray(response.items) ? response.items : []);
+			setOwnedChromaIds(Array.isArray(response.ownedChromaIds) ? response.ownedChromaIds : []);
+			setPremiumContractIds(
+				Array.isArray(response.premiumContractIds) ? response.premiumContractIds : [],
+			);
+			setWallet(response.wallet ?? null);
 			setLoading(false);
 		};
 
@@ -109,9 +126,16 @@ const onResponse = (message: any) => {
 
 	const skinSummary: SkinSummary | null = useMemo(() => {
 		if (!index) return null;
-		const owned = resolveOwnedSkins(items, index.skinsByItemId, index.passRewardIds);
-		return summarizeSkins(owned, items, index.passRewardIds, index.themes);
-	}, [index, items]);
+		const owned = resolveOwnedSkins(items, index.skinsByItemId, index.passRewardIds, ownedChromaIds);
+		return summarizeSkins(
+			owned,
+			items,
+			index.passRewardIds,
+			index.themes,
+			premiumContractIds,
+			index.seasonContractIds,
+		);
+	}, [index, items, ownedChromaIds, premiumContractIds]);
 
 	const accessoryGroups = useMemo(() => {
 		if (!index) return [];
@@ -130,8 +154,12 @@ const onResponse = (message: any) => {
 	const totals = skinSummary ? (
 		<>
 			<span className="tabular-nums text-(--ink)">
-				{formatAmount(skinSummary.totalVp)}
+				{formatAmount(skinSummary.totalVpUsed)}
 				<span className="ml-1 text-[11px] text-(--ink-faint)">VP</span>
+			</span>
+			<span className="tabular-nums text-(--ink)">
+				{formatAmount(skinSummary.totalRpUsed)}
+				<span className="ml-1 text-[11px] text-(--ink-faint)">RP</span>
 			</span>
 			<span className="tabular-nums text-(--ink-faint)">
 				{skinSummary.usd.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} USD
@@ -184,6 +212,64 @@ const onResponse = (message: any) => {
 				{!loading && !error && !loginRequired && (
 					<>
 						{skinSummary && (
+							<div data-inventory-spend="" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+								<div className="panel flex flex-col gap-1 px-4 py-3">
+									<div className="flex items-baseline justify-between gap-2">
+										<span className="text-[11px] font-medium uppercase tracking-wider text-(--ink-faint)">
+											{t("inventory.vpUsed")}
+										</span>
+										{wallet && (
+											<span className="tabular-nums text-[11px] text-(--ink-faint)">
+												{t("inventory.inWallet", {
+													amount: formatAmount(wallet.valorantPoints),
+													unit: "VP",
+												})}
+											</span>
+										)}
+									</div>
+									<p className="tabular-nums text-xl font-semibold text-(--ink)">
+										{formatAmount(skinSummary.totalVpUsed)}{" "}
+										<span className="text-xs font-medium text-(--ink-faint)">VP</span>
+									</p>
+									<p className="tabular-nums text-[11px] text-(--ink-dim)">
+										{t("inventory.vpUsedBreakdown", {
+											skinsVp: formatAmount(skinSummary.totalVp),
+											passes: skinSummary.battlePassCount,
+											passVp: formatAmount(skinSummary.battlePassVp),
+										})}
+									</p>
+								</div>
+								<div className="panel flex flex-col gap-1 px-4 py-3">
+									<div className="flex items-baseline justify-between gap-2">
+										<span className="text-[11px] font-medium uppercase tracking-wider text-(--ink-faint)">
+											{t("inventory.rpUsed")}
+										</span>
+										{wallet && (
+											<span className="tabular-nums text-[11px] text-(--ink-faint)">
+												{t("inventory.inWallet", {
+													amount: formatAmount(wallet.radianite),
+													unit: "RP",
+												})}
+											</span>
+										)}
+									</div>
+									<p className="tabular-nums text-xl font-semibold text-(--ink)">
+										{formatAmount(skinSummary.totalRpUsed)}{" "}
+										<span className="text-xs font-medium text-(--ink-faint)">RP</span>
+									</p>
+									<p className="tabular-nums text-[11px] text-(--ink-dim)">
+										{t("inventory.rpUsedBreakdown", {
+											levels: skinSummary.upgradeLevels,
+											levelRp: formatAmount(skinSummary.levelRp),
+											variants: skinSummary.variants,
+											chromaRp: formatAmount(skinSummary.chromaRp),
+										})}
+									</p>
+								</div>
+							</div>
+						)}
+
+						{skinSummary && (
 							<SectionCard title={t("inventory.skinList")} count={skinSummary.guns + skinSummary.knives}>
 								<div className="flex flex-col px-1.5 py-1">
 									<SectionRow>
@@ -225,7 +311,7 @@ const onResponse = (message: any) => {
 										</span>
 									</SectionRow>
 								</div>
-								<p className="px-3 pb-2 text-[11px] text-(--ink-faint)">{t("inventory.listPriceNote")}</p>
+								<p className="px-3 pb-2 text-[11px] text-(--ink-faint)">{t("inventory.spendEstimateNote")}</p>
 							</SectionCard>
 						)}
 
@@ -287,6 +373,7 @@ const onResponse = (message: any) => {
 										</span>
 										<span className="shrink-0 tabular-nums text-sm text-(--ink-faint)">
 											{formatAmount(skin.vp)} VP
+											{skin.rp > 0 ? <span className="ml-2">{formatAmount(skin.rp)} RP</span> : null}
 											{skin.tierName ? <span className="ml-2">{skin.tierName}</span> : null}
 										</span>
 									</SectionRow>

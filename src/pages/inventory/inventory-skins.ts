@@ -3,6 +3,12 @@ import type { InventoryItem } from "./inventory-state";
 
 export const SELECT_TIER_ID = "12683d76-48d7-84a3-4e09-6985794f0445";
 
+/** Standard Radianite Point upgrade costs: Level 2+ = 10 RP, extra variant = 15 RP. */
+export const LEVEL_UPGRADE_RP = 10;
+export const CHROMA_VARIANT_RP = 15;
+/** Paid Act Battle Pass cost in Valorant Points. */
+export const BATTLE_PASS_VP = 1000;
+
 /** Shop list prices. Melee is 2× the gun price of the same rarity. */
 export const TIER_GUN_VP: Record<string, number> = {
   Select: 875,
@@ -23,6 +29,8 @@ export type SkinTierName = "Select" | "Deluxe" | "Premium" | "Exclusive" | "Ultr
 export type SkinRecord = {
   skinId: string;
   levelIds: string[];
+  /** Ordered chromas from valorant-api.com: index 0 is the free base variant. */
+  chromaIds?: string[];
   name: Localized;
   icon: string;
   weaponId: string;
@@ -48,6 +56,9 @@ export type OwnedSkin = {
   fromPass: boolean;
   select: boolean;
   vp: number;
+  upgradeLevels: number;
+  variants: number;
+  rp: number;
 };
 
 export type SkinTheme = {
@@ -82,6 +93,14 @@ export type SkinSummary = {
   guns: number;
   knives: number;
   totalVp: number;
+  battlePassCount: number;
+  battlePassVp: number;
+  totalVpUsed: number;
+  upgradeLevels: number;
+  variants: number;
+  levelRp: number;
+  chromaRp: number;
+  totalRpUsed: number;
   inventoryCount: number;
   passCount: number;
   purchasedCount: number;
@@ -121,7 +140,14 @@ export const resolveOwnedSkins = (
   items: readonly InventoryItem[],
   skinsByItemId: ReadonlyMap<string, SkinRecord>,
   passRewardIds: ReadonlySet<string>,
+  ownedChromaIds: readonly string[] = [],
 ): OwnedSkin[] => {
+  const ownedLevels = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "skins") ownedLevels.add(item.itemId.toLowerCase());
+  }
+  const ownedChromas = new Set(ownedChromaIds.map((id) => id.toLowerCase()));
+
   const bySkin = new Map<string, OwnedSkin>();
   for (const item of items) {
     if (item.kind !== "skins") continue;
@@ -136,6 +162,19 @@ export const resolveOwnedSkins = (
       if (vp > existing.vp) existing.vp = vp;
       continue;
     }
+    const upgradeLevels = record.levelIds
+      .slice(1)
+      .filter((id) => {
+        const key = id.toLowerCase();
+        return ownedLevels.has(key) && !passRewardIds.has(key);
+      }).length;
+    const variants = (record.chromaIds ?? [])
+      .slice(1)
+      .filter((id) => {
+        const key = id.toLowerCase();
+        return ownedChromas.has(key) && !passRewardIds.has(key);
+      }).length;
+    const rp = upgradeLevels * LEVEL_UPGRADE_RP + variants * CHROMA_VARIANT_RP;
     bySkin.set(record.skinId, {
       skinId: record.skinId,
       name: record.name,
@@ -150,6 +189,9 @@ export const resolveOwnedSkins = (
       fromPass,
       select: record.tierName === "Select",
       vp,
+      upgradeLevels,
+      variants,
+      rp,
     });
   }
   return [...bySkin.values()];
@@ -162,11 +204,34 @@ export const summarizeSkins = (
   items: readonly InventoryItem[],
   passRewardIds: ReadonlySet<string>,
   themes: ReadonlyMap<string, SkinTheme>,
+  premiumContractIds: readonly string[] = [],
+  seasonContractIds: ReadonlySet<string> = new Set(),
 ): SkinSummary => {
   const purchased = owned.filter(shopSkin);
   const guns = purchased.filter((skin) => !skin.melee);
   const knives = purchased.filter((skin) => skin.melee);
   const totalVp = purchased.reduce((sum, skin) => sum + skin.vp, 0);
+
+  const ownedPasses = new Set<string>();
+  for (const id of premiumContractIds) {
+    const key = id.toLowerCase();
+    if (seasonContractIds.has(key)) ownedPasses.add(key);
+  }
+  const battlePassCount = ownedPasses.size;
+  const battlePassVp = battlePassCount * BATTLE_PASS_VP;
+  const totalVpUsed = totalVp + battlePassVp;
+
+  // Radianite is spent on upgrades/variants across ALL owned skins (including
+  // battle pass skins with color variants).
+  let upgradeLevels = 0;
+  let variants = 0;
+  for (const skin of owned) {
+    upgradeLevels += skin.upgradeLevels;
+    variants += skin.variants;
+  }
+  const levelRp = upgradeLevels * LEVEL_UPGRADE_RP;
+  const chromaRp = variants * CHROMA_VARIANT_RP;
+  const totalRpUsed = levelRp + chromaRp;
 
   const rarityOrder: SkinTierName[] = ["Ultra", "Exclusive", "Premium", "Deluxe", "Select"];
   const rarityTotals = new Map<SkinTierName, RarityRow>();
@@ -226,12 +291,20 @@ export const summarizeSkins = (
   });
 
   const passCount = items.filter((item) => passRewardIds.has(item.itemId.toLowerCase())).length;
-  const { usd, twd } = estimateTopUp(totalVp);
+  const { usd, twd } = estimateTopUp(totalVpUsed);
 
   return {
     guns: guns.length,
     knives: knives.length,
     totalVp,
+    battlePassCount,
+    battlePassVp,
+    totalVpUsed,
+    upgradeLevels,
+    variants,
+    levelRp,
+    chromaRp,
+    totalRpUsed,
     inventoryCount: items.length,
     passCount,
     purchasedCount: items.length - passCount,

@@ -372,7 +372,13 @@
     "rarity": "희귀도",
     "completeSets": "완성 세트",
     "melee": "근접 무기",
-    "listPriceNote": "상점 정가(근접은 총기 가격의 2배). 실제 결제액이 아닙니다."
+    "listPriceNote": "상점 정가(근접은 총기 가격의 2배). 실제 결제액이 아닙니다.",
+    "vpUsed": "사용한 VP",
+    "rpUsed": "사용한 RP",
+    "vpUsedBreakdown": "스킨 {{skinsVp}} VP · 배틀패스 {{passes}}개 ({{passVp}} VP)",
+    "rpUsedBreakdown": "업그레이드 {{levels}}단계 ({{levelRp}} RP) · 색상 {{variants}}개 ({{chromaRp}} RP)",
+    "inWallet": "보유 중 {{amount}} {{unit}}",
+    "spendEstimateNote": "VP는 상점 정가(근접 2배)와 배틀패스당 1,000 VP 기준이며, 번들·야시장 할인은 포함되지 않습니다. RP는 업그레이드당 10 RP, 색상당 15 RP로 계산합니다."
   },
   "battlepass": {
     "title": "배틀패스",

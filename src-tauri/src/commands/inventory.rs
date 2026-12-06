@@ -4,7 +4,7 @@
 //! Riot removed `GET /store/v1/offers/`, so list prices come from content-tier
 //! tables on the frontend instead of that catalog.
 
-use crate::commands::store::{parse_price, Currency, Price};
+use crate::commands::store::{parse_price, parse_wallet, Currency, Price, Wallet};
 use crate::riot::api;
 use crate::riot::client::RiotState;
 use serde::Serialize;
@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use tauri::State;
 
 const ITEM_SKINS: &str = "e7c63390-eda7-46e0-bb7a-a6abdacd2433";
+const ITEM_SKIN_VARIANTS: &str = "3ad1b2b2-acdb-4524-852f-954a76ddae0a";
+const ITEM_CONTRACTS: &str = "f85cb6f7-33e5-4dc8-b609-ec7212301948";
 const ITEM_SPRAYS: &str = "d5f120f8-ff8c-4aac-92ea-f2b5acbe9475";
 const ITEM_SPRAY_LEVELS: &str = "290f8769-97c6-492a-a1a8-caacf3d5b325";
 const ITEM_BUDDIES: &str = "dd3bf334-87f3-40bd-b043-682a57a8dc3a";
@@ -164,29 +166,54 @@ pub fn build_inventory(
     items
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InventoryPayload {
+    items: Vec<InventoryItem>,
+    owned_chroma_ids: Vec<String>,
+    premium_contract_ids: Vec<String>,
+    wallet: Option<Wallet>,
+}
+
 #[tauri::command]
 pub async fn inventory_get(riot: State<'_, RiotState>) -> Result<Value, ()> {
     let result = api::with_api(&riot, |api| async move {
         let puuid = api.puuid.clone();
-        let (skins, sprays, spray_levels, buddies, cards, titles, flex, _wallet, loadout) =
-            tokio::join!(
-                api.get_entitlements(&puuid, ITEM_SKINS),
-                api.get_entitlements(&puuid, ITEM_SPRAYS),
-                api.get_entitlements(&puuid, ITEM_SPRAY_LEVELS),
-                api.get_entitlements(&puuid, ITEM_BUDDIES),
-                api.get_entitlements(&puuid, ITEM_CARDS),
-                api.get_entitlements(&puuid, ITEM_TITLES),
-                api.get_entitlements(&puuid, ITEM_FLEX),
-                api.get_wallet(&puuid),
-                api.get_player_loadout(&puuid),
-            );
+        let (
+            skins,
+            chromas,
+            contracts,
+            sprays,
+            spray_levels,
+            buddies,
+            cards,
+            titles,
+            flex,
+            wallet,
+            loadout,
+        ) = tokio::join!(
+            api.get_entitlements(&puuid, ITEM_SKINS),
+            api.get_entitlements(&puuid, ITEM_SKIN_VARIANTS),
+            api.get_entitlements(&puuid, ITEM_CONTRACTS),
+            api.get_entitlements(&puuid, ITEM_SPRAYS),
+            api.get_entitlements(&puuid, ITEM_SPRAY_LEVELS),
+            api.get_entitlements(&puuid, ITEM_BUDDIES),
+            api.get_entitlements(&puuid, ITEM_CARDS),
+            api.get_entitlements(&puuid, ITEM_TITLES),
+            api.get_entitlements(&puuid, ITEM_FLEX),
+            api.get_wallet(&puuid),
+            api.get_player_loadout(&puuid),
+        );
         let skins = skins.unwrap_or_else(|_| json!({}));
+        let chromas = chromas.unwrap_or_else(|_| json!({}));
+        let contracts = contracts.unwrap_or_else(|_| json!({}));
         let sprays = sprays.unwrap_or_else(|_| json!({}));
         let spray_levels = spray_levels.unwrap_or_else(|_| json!({}));
         let buddies = buddies.unwrap_or_else(|_| json!({}));
         let cards = cards.unwrap_or_else(|_| json!({}));
         let titles = titles.unwrap_or_else(|_| json!({}));
         let flex = flex.unwrap_or_else(|_| json!({}));
+        let wallet = wallet.ok().map(|body| parse_wallet(&body));
         let loadout = loadout.unwrap_or_else(|_| json!({}));
         let mut items = build_inventory(
             &[
@@ -214,13 +241,23 @@ pub async fn inventory_get(riot: State<'_, RiotState>) -> Result<Value, ()> {
                 price: None,
             });
         }
-        Ok(items)
+        Ok(InventoryPayload {
+            items,
+            owned_chroma_ids: parse_owned_ids(&chromas),
+            premium_contract_ids: parse_owned_ids(&contracts),
+            wallet,
+        })
     })
     .await;
 
     Ok(match result {
-        Ok(items) => match serde_json::to_value(&items) {
-            Ok(items) => json!({ "success": true, "items": items }),
+        Ok(payload) => match serde_json::to_value(&payload) {
+            Ok(mut value) => {
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("success".into(), json!(true));
+                }
+                value
+            }
             Err(error) => json!({ "success": false, "error": error.to_string() }),
         },
         Err(error) if error.is_login_required() => {
@@ -352,5 +389,27 @@ mod tests {
         );
         assert_eq!(items.len(), 1);
         assert!(items[0].price.is_none());
+    }
+
+    #[test]
+    fn inventory_payload_serializes_chromas_contracts_and_wallet() {
+        let payload = InventoryPayload {
+            items: vec![],
+            owned_chroma_ids: parse_owned_ids(&entitlements(&["chroma-2", "chroma-1"])),
+            premium_contract_ids: parse_owned_ids(&entitlements(&["bp-1"])),
+            wallet: Some(parse_wallet(&json!({
+                "Balances": {
+                    "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741": 1200,
+                    "e59aa87c-4cbf-517a-5983-6e81511be9b7": 85,
+                    "85ca954a-41f2-ce94-9b45-8ca3dd39a00d": 4000
+                }
+            }))),
+        };
+        let encoded = serde_json::to_value(&payload).expect("serialize payload");
+        assert_eq!(encoded["ownedChromaIds"], json!(["chroma-1", "chroma-2"]));
+        assert_eq!(encoded["premiumContractIds"], json!(["bp-1"]));
+        assert_eq!(encoded["wallet"]["valorantPoints"], 1200);
+        assert_eq!(encoded["wallet"]["radianite"], 85);
+        assert_eq!(encoded["wallet"]["kingdomCredits"], 4000);
     }
 }
