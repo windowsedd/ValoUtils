@@ -12,7 +12,7 @@ use crate::riot::error::RiotError;
 use crate::riot::api::{self, RiotApiClient};
 use crate::riot::client::RiotState;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use tauri::State;
 
@@ -833,6 +833,66 @@ pub async fn match_db_repair(cache: State<'_, MatchCache>) -> Result<Value, ()> 
     Ok(reply)
 }
 
+/// Evicts cached scoreboards where the owning account didn't play from
+/// `cache`, and removes their timelines (plus `extra_timeline_ids` removed on
+/// disk) from `timelines` unless still referenced by a kept scoreboard.
+fn evict_other_players_from_memory(
+    cache: &MatchCache,
+    timelines: &MatchTimelineCache,
+    extra_timeline_ids: &[String],
+) {
+    let mut evicted_match_ids = HashSet::new();
+    let mut kept_match_ids = HashSet::new();
+    {
+        let mut guard = cache
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.retain(|key, value| {
+            let Some((owner, match_id)) = key.split_once(':') else {
+                return true;
+            };
+            if crate::match_db::is_own_match_value(owner, value) {
+                kept_match_ids.insert(match_id.to_ascii_lowercase());
+                true
+            } else {
+                evicted_match_ids.insert(match_id.to_ascii_lowercase());
+                false
+            }
+        });
+    }
+    for id in extra_timeline_ids {
+        evicted_match_ids.insert(id.to_ascii_lowercase());
+    }
+    evicted_match_ids.retain(|id| !kept_match_ids.contains(id));
+    if !evicted_match_ids.is_empty() {
+        let mut guard = timelines
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (entries, order) = &mut *guard;
+        entries.retain(|id, _| !evicted_match_ids.contains(id));
+        order.retain(|id| !evicted_match_ids.contains(id));
+    }
+}
+
+/// Deletes saved matches where the account didn't play (e.g. from viewing
+/// other players' profiles), plus their unreferenced timelines, on disk and in
+/// memory.
+#[tauri::command]
+pub async fn match_db_clear_others(
+    cache: State<'_, MatchCache>,
+    timelines: State<'_, MatchTimelineCache>,
+) -> Result<Value, ()> {
+    let outcome = tauri::async_runtime::spawn_blocking(crate::match_db::clear_other_players)
+        .await
+        .unwrap_or_else(|error| crate::match_db::ClearOthersOutcome::error(error.to_string()));
+    if outcome.reply.get("success").and_then(Value::as_bool) == Some(true) {
+        evict_other_players_from_memory(&cache, &timelines, &outcome.removed_timeline_ids);
+    }
+    Ok(outcome.reply)
+}
+
 /// Deletes every saved match and timeline, on disk and in memory.
 #[tauri::command]
 pub async fn match_db_clear(
@@ -1104,5 +1164,48 @@ mod tests {
             .unwrap();
         assert_eq!(player_1["firstBloods"], 2);
         assert_eq!(player_2["firstBloods"], 1);
+    }
+
+    #[test]
+    fn evicts_other_players_from_memory_caches_without_dropping_own_matches() {
+        let cache = MatchCache::default();
+        let timelines = MatchTimelineCache::default();
+
+        {
+            let mut guard = cache.0.lock().unwrap();
+            guard.insert(
+                cache_key("ME", "m-own"),
+                json!({ "players": [{ "subject": "me", "isSelf": true }] }),
+            );
+            guard.insert(
+                cache_key("ME", "m-other"),
+                json!({ "players": [{ "subject": "friend", "isSelf": false }] }),
+            );
+            guard.insert(
+                cache_key("ALT", "m-shared"),
+                json!({ "players": [{ "subject": "alt", "isSelf": true }] }),
+            );
+            guard.insert(
+                cache_key("ME", "m-shared"),
+                json!({ "players": [{ "subject": "alt", "isSelf": false }] }),
+            );
+        }
+        timelines.insert("m-own", json!({ "rounds": [] }));
+        timelines.insert("m-other", json!({ "rounds": [] }));
+        timelines.insert("m-shared", json!({ "rounds": [] }));
+        timelines.insert("m-disk-only", json!({ "rounds": [] }));
+
+        evict_other_players_from_memory(&cache, &timelines, &["m-disk-only".into()]);
+
+        let guard = cache.0.lock().unwrap();
+        assert!(guard.contains_key(&cache_key("ME", "m-own")));
+        assert!(guard.contains_key(&cache_key("ALT", "m-shared")));
+        assert!(!guard.contains_key(&cache_key("ME", "m-other")));
+        assert!(!guard.contains_key(&cache_key("ME", "m-shared")));
+
+        assert!(timelines.get("m-own").is_some());
+        assert!(timelines.get("m-shared").is_some());
+        assert!(timelines.get("m-other").is_none());
+        assert!(timelines.get("m-disk-only").is_none());
     }
 }

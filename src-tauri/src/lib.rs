@@ -288,6 +288,7 @@ pub fn run() {
             commands::matches::match_db_status,
             commands::matches::match_db_check,
             commands::matches::match_db_repair,
+            commands::matches::match_db_clear_others,
             commands::matches::match_db_clear,
             commands::logs::logs_clear,
             commands::app::analytics_track,
