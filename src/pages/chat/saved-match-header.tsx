@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { LuCheck, LuLink, LuTrash2 } from "react-icons/lu";
 import type { SavedMatchDetails } from "@/types/chat";
+import { MOTION, nextTabIndex, resolveTransition } from "@/util/motion";
 import { useAgentAssets } from "@/util/use-agent-assets";
 import { localize, type MapAsset } from "@/util/valorant-assets";
 import { queueLabel } from "@/util/valorant-queues";
@@ -166,31 +168,75 @@ export const SavedMatchTabs = ({
 	onChange: (tab: SavedMatchTab) => void;
 	counts: { team: number; all: number };
 	labels: Record<SavedMatchTab, string>;
-}) => (
-	<div role="tablist" aria-label={labels.scoreboard} className="flex shrink-0 gap-5 border-b border-(--line) px-1">
-		{(["team", "all", "scoreboard"] as const).map((tab) => {
-			const active = value === tab;
-			const count = tab === "scoreboard" ? null : counts[tab];
-			return (
-				<button
-					key={tab}
-					type="button"
-					role="tab"
-					aria-selected={active}
-					data-saved-tab={tab}
-					onClick={() => onChange(tab)}
-					className={`relative flex h-9 items-center gap-1.5 text-[12px] font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-[-1px] after:h-0.5 after:rounded-full focus-visible:text-(--text-primary) ${
-						active
-							? "text-(--text-primary) after:bg-(--accent)"
-							: "text-(--text-muted) after:bg-transparent hover:text-(--text-secondary)"
-					}`}
-				>
-					{labels[tab]}
-					{count !== null && (
-						<span className="text-[10px] text-(--text-muted) [font-variant-numeric:tabular-nums]">{count}</span>
-					)}
-				</button>
-			);
-		})}
-	</div>
-);
+}) => {
+	const tabs: SavedMatchTab[] = ["team", "all", "scoreboard"];
+	const groupId = useId();
+	const reducedMotion = useReducedMotion();
+	const [instant, setInstant] = useState(false);
+	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const indicatorTransition = resolveTransition(MOTION.tabIndicator, {
+		reducedMotion,
+		instant,
+	});
+
+	const handleKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
+		const next = nextTabIndex(index, tabs.length, event.key, "horizontal");
+		if (next === null) return;
+		event.preventDefault();
+		const target = tabs[next];
+		if (!target) return;
+		setInstant(true);
+		onChange(target);
+		tabRefs.current[next]?.focus();
+	};
+
+	return (
+		<LayoutGroup id={groupId}>
+			<div role="tablist" aria-label={labels.scoreboard} className="flex shrink-0 gap-5 border-b border-(--line) px-1">
+				{tabs.map((tab, index) => {
+					const active = value === tab;
+					const count = tab === "scoreboard" ? null : counts[tab];
+					return (
+						<button
+							key={tab}
+							ref={(element) => {
+								tabRefs.current[index] = element;
+							}}
+							type="button"
+							role="tab"
+							aria-selected={active}
+							tabIndex={active ? 0 : -1}
+							data-saved-tab={tab}
+							onClick={() => {
+								setInstant(false);
+								onChange(tab);
+							}}
+							onKeyDown={handleKeyDown(index)}
+							className={`page-tab press-flat relative flex h-9 items-center gap-1.5 text-[12px] font-medium outline-none transition-colors duration-150 focus-visible:text-(--text-primary) ${
+								active
+									? "text-(--text-primary)"
+									: "text-(--text-muted) hover:text-(--text-secondary)"
+							}`}
+						>
+							{labels[tab]}
+							{count !== null && (
+								<span className="text-[10px] text-(--text-muted) [font-variant-numeric:tabular-nums]">
+									{count}
+								</span>
+							)}
+							{active && (
+								<motion.span
+									layoutId={`${groupId}-indicator`}
+									aria-hidden="true"
+									data-tab-indicator=""
+									transition={indicatorTransition}
+									className="pointer-events-none absolute inset-x-0 bottom-[-1px] h-0.5 rounded-full bg-(--accent)"
+								/>
+							)}
+						</button>
+					);
+				})}
+			</div>
+		</LayoutGroup>
+	);
+};

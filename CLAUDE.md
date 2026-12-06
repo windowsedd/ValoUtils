@@ -20,7 +20,13 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   (then restyle them the same way). `CustomButton` (`src/components/button.tsx`) wraps
   the shadcn Button and keeps its `color`/`size`/`isDisabled`/`onPress` props.
   `SelectMenu` wraps shadcn Select; rail/status tooltips use Tooltip; the account
-  status menu and bot language list use Popover.
+  status menu and bot language list use Popover. Tab switches across `NavbarRail`,
+  `Router`, `PageTabs`, `ChatChannelRail`, and `SavedMatchTabs` share named motion
+  tokens in `src/util/motion.tsx` (`MOTION`, `TabPanelContent`) and `src/index.css`
+  (`--ease-enter`, `--ease-move`): bounce-free `layoutId` spring indicators,
+  directional 10–12px content reveals (skipped on first paint), Arrow/Home/End
+  keyboard navigation with instant zero-delay switches, and full `prefers-reduced-motion`
+  respect.
 - **Sonner** — toasts. `src/util/toast.tsx` exports `toast` and `AppToaster` (mounted
   once in `main.tsx`): unstyled Sonner with the app's tokens, bottom-right, up to 3
   expanded, colour on the icon only. It replaced goey-toast, whose overlapping

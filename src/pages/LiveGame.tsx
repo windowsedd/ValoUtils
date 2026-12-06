@@ -4,6 +4,7 @@ import { useLiveGameSession } from "@/components/live-game/live-game-session";
 import { LiveScoutTable } from "@/components/live-game/live-scout-table";
 import { useLiveGameAssets } from "@/components/live-game/use-live-game-assets";
 import { PageHeader, PageTabs } from "@/components/section-card";
+import { TabPanelContent } from "@/util/motion";
 import type { LivePlayer } from "@/types/live-game";
 import { useMemo, useState } from "react";
 import { LuCrosshair, LuScrollText, LuUsers } from "react-icons/lu";
@@ -56,6 +57,7 @@ const LiveGame = () => {
 	// Lock order only exists in agent select and a match; elsewhere it's Players.
 	const hasLocks = activeSnapshot?.state === "pregame" || activeSnapshot?.state === "coregame";
 	const tab: LiveTab = hasLocks ? storedTab : "players";
+	const [instantTab, setInstantTab] = useState(false);
 	const lockCount = hasLocks ? alliedLockEvents(activeSnapshot?.events ?? [], players).length : 0;
 
 	return (
@@ -68,6 +70,7 @@ const LiveGame = () => {
 						label={t("liveGame.title")}
 						value={tab}
 						onChange={chooseTab}
+						onInputModality={(modality) => setInstantTab(modality === "keyboard")}
 						tabs={[
 							{ id: "players", label: t("liveGame.tabPlayers"), icon: <LuUsers /> },
 							{ id: "locks", label: t("liveGame.lockOrder"), icon: <LuScrollText />, count: lockCount },
@@ -90,18 +93,24 @@ const LiveGame = () => {
 				// Players: the summary and roster scroll as one column at full width.
 				// Lock order: its own tab, so it never takes width from the roster.
 				<div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6" role={hasLocks ? "tabpanel" : undefined}>
-					{tab === "players" ? (
-						<LiveScoutTable
-							snapshot={activeSnapshot}
-							assets={assets}
-							recent={recent}
-							refreshing={refreshing}
-							refreshError={error ?? undefined}
-							onRefresh={refreshSnapshot}
-						/>
-					) : (
-						<LiveEventLog events={activeSnapshot.events ?? []} players={players} agents={assets.agents} />
-					)}
+					<TabPanelContent
+						activeKey={tab}
+						index={tab === "players" ? 0 : 1}
+						instant={instantTab}
+					>
+						{tab === "players" ? (
+							<LiveScoutTable
+								snapshot={activeSnapshot}
+								assets={assets}
+								recent={recent}
+								refreshing={refreshing}
+								refreshError={error ?? undefined}
+								onRefresh={refreshSnapshot}
+							/>
+						) : (
+							<LiveEventLog events={activeSnapshot.events ?? []} players={players} agents={assets.agents} />
+						)}
+					</TabPanelContent>
 				</div>
 			)}
 		</div>

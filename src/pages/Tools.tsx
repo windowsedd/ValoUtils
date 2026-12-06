@@ -2,6 +2,7 @@ import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import { FriendProfile } from "@/components/friends/friend-profile";
 import { PageHeader, PageTabs } from "@/components/section-card";
+import { TabPanelContent } from "@/util/motion";
 import Inventory from "@/pages/Inventory.tsx";
 import type { Friend } from "@/types/friends";
 import type { FriendProfileResponse } from "@/types/friend-profile";
@@ -65,6 +66,7 @@ const Tools = () => {
 	const [tool, setTool] = useState<ToolId | null>(() =>
 		hasSharedCrosshair() ? "crosshair" : hasSharedPlayer() ? "lookup" : null,
 	);
+	const [instantTab, setInstantTab] = useState(false);
 	useEffect(() => {
 		const onOpen = (event: Event) => {
 			const requested = (event as CustomEvent<{ tool?: ToolId }>).detail?.tool;
@@ -211,10 +213,17 @@ const onResolved = useCallback((message: any) => {
 						]}
 						value={tool ?? "all"}
 						onChange={(id) => setTool(id === "all" ? null : id)}
+						onInputModality={(modality) => setInstantTab(modality === "keyboard")}
 					/>
 				}
 			/>
 
+			<TabPanelContent
+				activeKey={tool ?? "all"}
+				index={tool ? catalog.findIndex((entry) => entry.id === tool) + 1 : 0}
+				instant={instantTab}
+				className="flex min-h-0 flex-1 flex-col"
+			>
 			{!openTool && (
 				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-5 pb-6">
 					<div
@@ -226,7 +235,10 @@ const onResolved = useCallback((message: any) => {
 								key={entry.id}
 								type="button"
 								data-tool={entry.id}
-								onClick={() => setTool(entry.id)}
+								onClick={() => {
+									setInstantTab(false);
+									setTool(entry.id);
+								}}
 								className="group flex flex-col items-start gap-2 rounded-[12px] border border-(--border) bg-(--surface) p-4 text-left transition-colors hover:border-(--accent-border) hover:bg-(--surface-hover) focus-visible:outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]"
 							>
 								<span className="grid h-9 w-9 place-items-center rounded-[10px] border border-(--accent-border) bg-(--accent-soft) text-[17px] text-(--accent-selected)">
@@ -308,6 +320,7 @@ const onResolved = useCallback((message: any) => {
 				)}
 			</div>
 			)}
+			</TabPanelContent>
 		</div>
 	);
 };
