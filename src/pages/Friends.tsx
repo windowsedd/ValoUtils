@@ -9,6 +9,7 @@ import { queueLabel } from "@/util/valorant-queues";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader, SectionCard, pageBodyClass } from "@/components/section-card";
 import { FriendProfile } from "@/components/friends/friend-profile";
+import { WatchActionsButton } from "@/components/friends/watch-actions";
 import {
 	FriendIdentity,
 	matchesFriendRequestSearch,
@@ -17,7 +18,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { FaMagnifyingGlass } from "react-icons/fa6";
 import { LuCopy, LuIdCard, LuLogIn, LuMessageSquare, LuStar, LuUserPlus, LuUsers } from "react-icons/lu";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { reportIpcError } from "@/util/ipc";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -662,6 +663,7 @@ const Friends = () => {
 						className="min-w-0 flex-1 bg-transparent text-[12px] text-(--text-primary) outline-none placeholder:text-(--text-muted)"
 					/>
 				</label>
+				<WatchActionsButton watchedCount={watched.size} />
 				<span className="flex shrink-0 items-center gap-1.5 rounded-full border border-(--border) px-2.5 py-1 text-[11px]">
 					<span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-(--signal-pos) motion-safe:animate-pulse" : "bg-(--text-muted)"}`} />
 					<span className={live ? "text-(--text-secondary)" : "text-(--text-muted)"}>{t("friends.live")}</span>

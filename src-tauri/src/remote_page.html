@@ -221,12 +221,25 @@ const store = {
   set(v) { try { localStorage.setItem(KEY, v); } catch {} },
   clear() { try { localStorage.removeItem(KEY); } catch {} },
 };
-// The token arrives in the URL fragment from the QR code; keep it and drop it from the address bar.
-(function takeToken() {
+// The token arrives in the URL fragment from the QR code; keep it in the address bar so
+// "Open in browser" from an in-app QR scanner and "Add to Home Screen" carry the pairing link.
+function hashToken() {
   const m = /[#&]t=([A-Za-z0-9_-]+)/.exec(location.hash);
-  if (m) { store.set(m[1]); history.replaceState(null, "", location.pathname); }
-})();
-let token = store.get();
+  return m ? m[1] : "";
+}
+function loadToken() {
+  const fromHash = hashToken();
+  if (fromHash) { store.set(fromHash); return fromHash; }
+  return store.get();
+}
+function clearToken() {
+  store.clear();
+  token = "";
+  if (hashToken()) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  }
+}
+let token = loadToken();
 
 const state = { tab: "party", friend: null, history: {}, chat: null, party: null, partyError: "", error: "", code: null, search: "", drafts: {}, seen: {} };
 const $ = (id) => document.getElementById(id);
@@ -255,7 +268,7 @@ async function api(path, body) {
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
   });
-  if (res.status === 401) { store.clear(); token = ""; render(); throw new Error("unpaired"); }
+  if (res.status === 401) { clearToken(); render(); throw new Error("unpaired"); }
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.json();
 }
@@ -675,6 +688,17 @@ $("tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   if (state.tab === b.dataset.tab && b.dataset.tab === "friends") state.friend = null;
   state.tab = b.dataset.tab; render();
+});
+
+window.addEventListener("hashchange", () => {
+  const next = hashToken();
+  if (!next || next === token) return;
+  store.set(next);
+  token = next;
+  state.error = "";
+  render();
+  pollChat();
+  pollParty();
 });
 
 render();

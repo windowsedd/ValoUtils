@@ -149,6 +149,17 @@ const applyStatus = (message: any) => {
 				{icon && <span className="mb-1 text-3xl text-(--text-muted)">{icon}</span>}
 				<p className="text-[13px] font-semibold text-(--text-primary)">{title}</p>
 				<p className="text-[12px] leading-5 text-(--text-muted)">{description}</p>
+				{/* An open client with no session is the sign-in screen: say that the
+				    page is waiting for it, not that something failed. */}
+				{alreadyRunning && !valorantRunning && (
+					<div data-waiting-sign-in="" role="status" className="mt-2 flex flex-col items-center gap-1">
+						<span className="inline-flex items-center gap-2 rounded-full border border-(--border) bg-(--control) px-3 py-1 text-[12px] font-medium text-(--text-primary)">
+							<span className="h-2 w-2 rounded-full bg-(--signal-warn) animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+							{t("common.waitingForSignIn")}
+						</span>
+						{onRetry && <span className="text-[11px] leading-4 text-(--text-muted)">{t("common.waitingForSignInHint")}</span>}
+					</div>
+				)}
 				<ClientConfigWakeButton running={configRunning} disabled={launching !== null} from="loginRequired"
 					onReady={() => { setConfigRunning(true); retry.current?.(); }} />
 
@@ -174,31 +185,34 @@ const applyStatus = (message: any) => {
 						</Button>
 					) : (
 					<>
-					{/* Default: the Riot Client alone (through the relay); opening the game is opt-in. */}
-					<button
-						type="button"
-						onClick={() => launch("client")}
-						disabled={busy || alreadyRunning}
-						title={t("common.openRiotClientHint")}
-						className="flex h-8 items-center gap-1.5 rounded-[6px] border border-(--accent-border) bg-(--accent-soft) px-3 text-[12px] font-medium text-(--accent-selected) transition-colors hover:bg-(--accent-soft-hover) disabled:cursor-not-allowed disabled:opacity-40"
-					>
-						<LuMonitor className="h-3 w-3" />
-						{launching === "client" ? t("common.launching") : t("common.openRiotClient")}
-					</button>
+					{/* The relay launch is the main action (purple): it opens VALORANT with chat,
+					    presence and the Dummy Bot working. Opening only the client and a
+					    normal launch (no relay) are the quieter alternatives. */}
 					<button
 						type="button"
 						onClick={() => launch("relay")}
 						disabled={busy || alreadyRunning}
-						className="flex h-8 items-center gap-1.5 rounded-[6px] border border-(--border) bg-(--control) px-3 text-[12px] font-medium text-(--text-primary) transition-colors hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40"
+						data-launch-primary=""
+						className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-(--accent-border) bg-(--accent-soft) px-3 text-[12px] font-medium text-(--accent-selected) transition-colors hover:bg-(--accent-soft-hover) disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						<LuPlay className="h-3 w-3" />
 						{launching === "relay" ? t("common.launching") : t("common.launchWithRelay")}
 					</button>
 					<button
 						type="button"
+						onClick={() => launch("client")}
+						disabled={busy || alreadyRunning}
+						title={t("common.openRiotClientHint")}
+						className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-(--border) bg-(--control) px-3 text-[12px] font-medium text-(--text-primary) transition-colors hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						<LuMonitor className="h-3 w-3" />
+						{launching === "client" ? t("common.launching") : t("common.openRiotClient")}
+					</button>
+					<button
+						type="button"
 						onClick={() => launch("normal")}
 						disabled={busy || alreadyRunning}
-						className="flex h-8 items-center gap-1.5 rounded-[6px] border border-(--border) bg-(--control) px-3 text-[12px] font-medium text-(--text-primary) transition-colors hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40"
+						className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-(--border) bg-(--control) px-3 text-[12px] font-medium text-(--text-primary) transition-colors hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						<LuPlay className="h-3 w-3" />
 						{launching === "normal" ? t("common.launching") : t("common.launchNormal")}

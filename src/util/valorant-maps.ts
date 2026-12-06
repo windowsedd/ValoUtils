@@ -53,3 +53,13 @@ export const mapIcon = (
   const asset = maps?.get(mapId.toLowerCase()) ?? maps?.get(leafOf(mapId));
   return asset?.listViewIcon ?? null;
 };
+
+/** Full splash art for a map (banners), or null when unknown or not loaded. */
+export const mapSplash = (
+  mapId: string | null | undefined,
+  maps?: Map<string, MapAsset>,
+): string | null => {
+  if (!mapId) return null;
+  const asset = maps?.get(mapId.toLowerCase()) ?? maps?.get(leafOf(mapId));
+  return asset?.splash ?? null;
+};

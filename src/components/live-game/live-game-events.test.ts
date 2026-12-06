@@ -3,6 +3,7 @@ import {
   LIVE_IDLE_POLL_MS,
   LIVE_MAX_POLL_MS,
   LIVE_POLL_MS,
+  LIVE_PREGAME_POLL_MS,
   livePlayerStatsKey,
   nextLivePollDelay,
   shouldPauseForSnapshot,
@@ -25,7 +26,8 @@ test("backs off unchanged live polls and snaps back on a change", () => {
   expect(nextLivePollDelay("party", true, 20000)).toBe(LIVE_MAX_POLL_MS);
   expect(nextLivePollDelay("party", true, LIVE_MAX_POLL_MS)).toBe(LIVE_MAX_POLL_MS);
   expect(nextLivePollDelay("party", false, LIVE_MAX_POLL_MS)).toBe(LIVE_POLL_MS);
-  expect(nextLivePollDelay("pregame", true, 20000)).toBe(LIVE_POLL_MS);
+  expect(nextLivePollDelay("pregame", true, 20000)).toBe(LIVE_PREGAME_POLL_MS);
+  expect(nextLivePollDelay("pregame", false, LIVE_POLL_MS)).toBe(LIVE_PREGAME_POLL_MS);
   expect(nextLivePollDelay("party", true, 20000, true)).toBe(LIVE_POLL_MS);
   expect(nextLivePollDelay("idle", true, LIVE_POLL_MS)).toBe(LIVE_IDLE_POLL_MS);
   expect(nextLivePollDelay("party", true, LIVE_IDLE_POLL_MS)).toBe(LIVE_MAX_POLL_MS);

@@ -4,7 +4,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { reportIpcError } from "@/util/ipc";
 import { useLiveGameSession } from "@/components/live-game/live-game-session";
 import { getMaps, localize, type MapAsset } from "@/util/valorant-assets";
-import { queueLabel } from "@/util/valorant-queues";
 import { useAgentAssets } from "@/util/use-agent-assets";
 import { LuMessageSquare } from "react-icons/lu";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -26,19 +25,23 @@ import {
 import { ChatThread, type ChatThreadSender } from "./chat/chat-thread";
 import { useChatController } from "./chat/use-chat-controller";
 import { DUMMY_BOT_CID, useDummyBotChat } from "./chat/use-dummy-bot-chat";
+import { useChatCommandHints } from "./chat/command-hints";
+import { useValorantRunning } from "./chat/use-valorant-running";
+import { ChatThreadSkeleton } from "./chat/chat-skeleton";
 import valoUtilsIcon from "../../src-tauri/icons/icon.png";
 import { PlayerCardAvatar } from "./chat/player-card-avatar";
-import { matchOutcome, savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSpeakerRoster } from "./chat/saved-match-history";
+import { savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSpeakerRoster } from "./chat/saved-match-history";
 import { ChatHistoryPanel } from "./chat/chat-history-panel";
 import { SavedMatchScoreboard } from "./chat/saved-match-scoreboard";
 import { useSavedHistoryAccounts } from "./chat/use-saved-history-accounts";
 import { PartyCodePanel } from "./chat/party-code-panel";
 import { SavedMatchPicker } from "./chat/saved-match-picker";
 import { useSavedMatchDetails } from "./chat/use-saved-match-details";
-import { onWhisper, takeWhisper } from "@/util/deep-links";
+import { SavedMatchHeader, SavedMatchTabs, type SavedMatchTab } from "./chat/saved-match-header";
+import { matchLink, onWhisper, openPlayerPage, takeWhisper } from "@/util/deep-links";
 import { useDynamicModal } from "@/components/dynamic-modal";
 import { Button } from "@/components/ui/button";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 
 /** Stable empty list, so the details hook doesn't see a new array on every render. */
 const EMPTY_SAVED: SavedChatMatch[] = [];
@@ -93,7 +96,9 @@ const Chat = () => {
 		// With no conversation yet, select them so the friend menu offers Message.
 		if (!controller.openFriendChat(friend)) setSelectedFriendPuuid(friend.puuid);
 	}, [whisperPuuid, controller]);
-	const [historyRoom, setHistoryRoom] = useState<"team" | "all">("team");
+	// Team chat, All chat or the scoreboard of the saved match being read.
+	const [historyTab, setHistoryTab] = useState<SavedMatchTab>("team");
+	const historyRoom: "team" | "all" = historyTab === "all" ? "all" : "team";
 	const [savedSelection, setSavedSelection] = useState<{ owner: string; matchUuid: string } | null>(null);
 	const savedMatches = useSavedMatchDetails(
 		controller.summary.savedMatches ?? EMPTY_SAVED,
@@ -241,22 +246,7 @@ const Chat = () => {
 		: roomMembers.length > 0
 			? `${channelLabels[channel]} · ${t("chat.playerCount", { count: roomMembers.length })}`
 			: channelLabels[channel];
-	const commandHints: ComposerCommandHint[] = [
-		{ insert: "/ai ", syntax: t("dummyBot.aiSyntax"), description: t("chat.cmdAi") },
-		{ insert: "/ask ", syntax: t("dummyBot.askSyntax"), description: t("chat.cmdAsk") },
-		{ insert: "/send ", syntax: t("dummyBot.translateSyntax"), description: t("chat.cmdSend") },
-		{ insert: "/tran ", syntax: "/tran [n]", description: t("chat.cmdTran") },
-		{ insert: "/ascii ", syntax: t("dummyBot.asciiSyntax"), description: t("chat.cmdAscii") },
-		{ insert: "/dodge", syntax: t("dummyBot.dodgeSyntax"), description: t("chat.cmdDodge") },
-		{ insert: "/who", syntax: t("dummyBot.whoSyntax"), description: t("chat.cmdWho") },
-		{ insert: "/rr", syntax: t("dummyBot.rrSyntax"), description: t("chat.cmdRr") },
-		{ insert: "/last", syntax: t("dummyBot.lastSyntax"), description: t("chat.cmdLast") },
-		{ insert: "/met", syntax: t("dummyBot.metSyntax"), description: t("chat.cmdMet") },
-		{ insert: "/help ", syntax: t("dummyBot.helpSyntax"), description: t("chat.cmdHelp") },
-		{ insert: "/party join ", syntax: t("dummyBot.partyJoinSyntax"), description: t("dummyBot.partyJoinDesc") },
-		{ insert: "/party leave", syntax: t("dummyBot.partyLeaveSyntax"), description: t("dummyBot.partyLeaveDesc") },
-		{ insert: "/code create", syntax: t("dummyBot.codeCreateSyntax"), description: t("dummyBot.codeCreateDesc") },
-	];
+	const commandHints = useChatCommandHints();
 	const formatDay = (time: number) => {
 		const date = new Date(time);
 		const today = new Date();
@@ -269,23 +259,33 @@ const Chat = () => {
 		controller.setDraft(command.insert);
 		requestAnimationFrame(() => composerRef.current?.focus());
 	};
-	/** Map · mode · result · start time, in place of the raw match ID. */
-	const savedSubtitle = (() => {
-		const details = savedMatch?.details;
-		if (!details) return t("chat.savedReadOnly");
-		const mapKey = details.mapId.toLowerCase();
-		const map = maps?.get(mapKey) ?? maps?.get(mapKey.split("/").filter(Boolean).pop() ?? "");
-		const outcome = matchOutcome(details);
-		const result = outcome
-			? `${t({ win: "chat.outcomeWin", loss: "chat.outcomeLoss", draw: "chat.outcomeDraw" }[outcome])} ${details.roundsWon}–${details.roundsLost}`
-			: "";
-		const started = details.startMillis
-			? new Date(details.startMillis).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-			: "";
-		return [historyOwnerName, map ? localize(map.name) : "", queueLabel(details.queueId), result, started]
-			.filter(Boolean)
-			.join(" · ");
+	/** The saved match's map art and name, once the map list has loaded. */
+	const savedMap = (() => {
+		const mapKey = savedMatch?.details?.mapId.toLowerCase();
+		if (!mapKey || !maps) return null;
+		return maps.get(mapKey) ?? maps.get(mapKey.split("/").filter(Boolean).pop() ?? "") ?? null;
 	})();
+	/** Match start, else the newest saved line, for the header. */
+	const savedStarted = (() => {
+		if (!savedMatch) return "";
+		const at =
+			savedMatch.details?.startMillis ||
+			savedMatch.messages.reduce((latest, line) => Math.max(latest, Date.parse(line.timestamp ?? "") || 0), 0) ||
+			savedMatch.updatedAt;
+		return new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+	})();
+	/** Who wrote saved lines, named from the saved speakers and the history's name list. */
+	const savedSpeakers = useMemo(
+		() =>
+			[...savedRoster.entries()]
+				.filter(([puuid]) => savedMatch?.messages.some((line) => line.sender.split("@")[0]!.toLowerCase() === puuid))
+				.map(([, speaker]) => ({ name: speaker.name, agentId: speaker.agentId ?? "" })),
+		[savedRoster, savedMatch],
+	);
+	const savedCounts = {
+		team: savedMatchMessages(savedMatch, "team").length,
+		all: savedMatchMessages(savedMatch, "all").length,
+	};
 	const describeSender = (message: ChatMessage): ChatThreadSender => {
 		const identity = chatSenderIdentity(message, viewingSaved ? savedRoster : roster);
 		const agent = identity.agentId ? agents.get(identity.agentId) : undefined;
@@ -314,14 +314,20 @@ const Chat = () => {
 			all: "chat.emptyAll",
 		}[viewChannel],
 	);
-	const noRoomLabel = t(
-		{
-			friends: "chat.noRoom",
-			party: "chat.noPartyRoom",
-			team: "chat.noTeamRoom",
-			all: "chat.noAllRoom",
-		}[viewChannel],
-	);
+	// Party, Team and All rooms exist only while the game runs, so with no room
+	// open, check for VALORANT: "open the game" beats "no room detected".
+	const valorantRunning = useValorantRunning(!isFriends && !historyOpen && !controller.selectedCid);
+	const gameClosed = valorantRunning === false;
+	const noRoomLabel = gameClosed && viewChannel !== "friends"
+		? t("chat.gameClosed")
+		: t(
+				{
+					friends: "chat.noRoom",
+					party: "chat.noPartyRoom",
+					team: "chat.noTeamRoom",
+					all: "chat.noAllRoom",
+				}[viewChannel],
+			);
 	const matchEnded = historyOpen || (!isFriends && controller.selectedConversation?.ended === true);
 	const disabledReason = controller.loginRequired
 		? t("chat.loginRequiredDesc")
@@ -353,8 +359,131 @@ const Chat = () => {
 		closeFriendsDrawer();
 	};
 
+	// Friends sit beside Friends and Party (where you invite); Team, All and
+	// History give that width to the conversation.
+	const showFriends = !historyOpen && (channel === "friends" || channel === "party");
+	const openFriendsDrawer = showFriends
+		? (trigger: HTMLButtonElement) => {
+				friendsDrawerTriggerRef.current = trigger;
+				setFriendsDrawerOpen(true);
+			}
+		: undefined;
+	const conversationFriend = controller.selectedFriendConversation
+		? controller.friends.find(
+				(friend) =>
+					friend.puuid.split("@")[0]!.toLowerCase() ===
+					controller.selectedFriendConversation!.participantPuuid.split("@")[0]!.toLowerCase(),
+			)
+		: undefined;
+	const friendActions =
+		isFriends && !showBot && controller.selectedFriendConversation ? (
+			<>
+				{conversationFriend?.isOnline && (
+					<Button size="sm" variant="secondary" onClick={() => controller.runFriendAction("invite", conversationFriend)}>
+						{t("chat.invite")}
+					</Button>
+				)}
+				<Button
+					size="sm"
+					variant="secondary"
+					onClick={() =>
+						openPlayerPage({
+							subject: controller.selectedFriendConversation!.participantPuuid.split("@")[0]!,
+							gameName: conversationFriend?.gameName,
+							tagLine: conversationFriend?.tagLine,
+						})
+					}
+				>
+					{t("chat.profile")}
+				</Button>
+			</>
+		) : undefined;
+	const threadLabels = {
+		openFriends: t("chat.openFriends"),
+		historyLoading: t("chat.historyLoading"),
+		historyFailed: t("chat.historyFailed"),
+		retryHistory: t("chat.retryHistory"),
+		translate: t("chat.translate"),
+		translating: t("chat.translating"),
+		empty: emptyLabel,
+		running: t("chat.commandRunning"),
+		formatDay,
+		sent: t("chat.sent"),
+	};
+
+	const historyView = !savedMatch ? (
+		<div className="flex min-h-0 flex-1 items-center justify-center px-8 text-center text-[12px] leading-5 text-(--text-muted)">
+			{t("chat.noSavedMatches")}
+		</div>
+	) : (
+		<div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
+			<SavedMatchHeader
+				details={savedMatch.details}
+				map={savedMap}
+				started={savedStarted}
+				speakers={savedSpeakers}
+				labels={{
+					savedChat: t("chat.savedMatchChat"),
+					detailsPending: t("chat.detailsPending"),
+					unknownMap: t("chat.unknownMap"),
+					result: {
+						win: t("chat.victory"),
+						loss: t("chat.defeat"),
+						draw: t("chat.drawResult"),
+						pending: t("chat.resultPending"),
+					},
+					youPlayed: (agent) => t("chat.youPlayed", { agent }),
+					spoke: (count) => t("chat.playersSpoke", { count }),
+					copyLink: t("chat.copyMatchLink"),
+					copied: t("settings.copied"),
+					remove: t("chat.removeSaved"),
+				}}
+				onCopyLink={() => {
+					invoke("clipboard_set", { args: [matchLink(savedMatch.matchUuid)] }).catch(reportIpcError);
+					invoke("analytics_track", { args: ["chat:history-match-link"] }).catch(reportIpcError);
+				}}
+				onRemove={() => removeSavedMatches([savedMatch.matchUuid])}
+			/>
+			<SavedMatchTabs
+				value={historyTab}
+				onChange={setHistoryTab}
+				counts={savedCounts}
+				labels={{ team: t("chat.teamChatTab"), all: t("chat.allChatTab"), scoreboard: t("chat.matchDetailsTab") }}
+			/>
+			{historyTab === "scoreboard" ? (
+				<SavedMatchScoreboard key={savedMatch.matchUuid} matchUuid={savedMatch.matchUuid} ownerPuuid={history.owner} />
+			) : (
+				<ChatThread
+					hideHeader
+					conversationId={`${savedMatch.matchUuid}:${historyRoom}`}
+					title={channelLabels[historyRoom]}
+					subtitle=""
+					messages={historyMessages}
+					systemLines={[]}
+					historyLoading={false}
+					historyError={null}
+					translatedByMessageId={controller.translatedByMessageId}
+					translationErrorByMessageId={controller.translationErrorByMessageId}
+					translatingMessageId={controller.translatingMessageId}
+					labels={threadLabels}
+					onRetryHistory={controller.retryHistory}
+					onTranslate={controller.translateMessage}
+					describeSender={describeSender}
+					formatRound={formatRound}
+				/>
+			)}
+			{/* Saved chat can't be written to: one quiet line instead of a dead message box. */}
+			<p data-saved-read-only="" className="mb-2 mt-1 flex shrink-0 items-center justify-between gap-3 rounded-[8px] bg-(--control)/60 px-3 py-1.5 text-[11px] text-(--text-muted)">
+				<span>{t("chat.savedFooter")}</span>
+				{historyTab !== "scoreboard" && <span className="truncate">{t("chat.hoverTranslateHint")}</span>}
+			</p>
+		</div>
+	);
+
 	return (
 		<div className="flex h-full min-h-0 overflow-hidden bg-(--ground) text-(--ink-dim) animate-fade-in">
+			{/* One side column: the channel tabs over that channel's panel. */}
+			<div className="flex w-[286px] shrink-0 flex-col border-r border-(--line) bg-(--sidebar)">
 			<ChatChannelRail
 				selected={channel}
 				available={controller.availableChannels}
@@ -384,12 +513,7 @@ const Chat = () => {
 						setSavedSelection(null);
 						invoke("analytics_track", { args: ["chat:history-account"] }).catch(reportIpcError);
 					}}
-					room={historyRoom}
-					onRoomChange={setHistoryRoom}
 					labels={{
-						team: channelLabels.team,
-						all: channelLabels.all,
-						room: t("chat.historyRoom"),
 						owner: t("chat.historyOwner"),
 						account: t("chat.historyAccount"),
 						matchCount: (count) => t("chat.historyMatchCount", { count }),
@@ -417,6 +541,8 @@ const Chat = () => {
 							speakers: (count) => t("chat.savedMatchSpeakers", { count }),
 							noMessages: t("chat.savedMatchNoMessages"),
 							outcome: { win: t("chat.outcomeWin"), loss: t("chat.outcomeLoss"), draw: t("chat.outcomeDraw") },
+							unknownSpeaker: t("chat.unknownSender"),
+							detailsPending: t("chat.detailsPending"),
 							remove: t("chat.removeSaved"),
 							select: t("chat.selectSaved"),
 							cancel: t("common.cancel"),
@@ -458,20 +584,29 @@ const Chat = () => {
 						controller.selectConversation(cid);
 					}}
 					onMarkRead={controller.markConversationRead}
+					loading={controller.loading}
+					loadingLabel={t("chat.loading")}
 				/>
 			) : (
 				<ChatChannelContext
 					channel={channel}
 					title={channelLabels[channel]}
 					available={!!controller.selectedCid && !matchEnded}
-					history={channel === "party" && !controller.loginRequired ? <PartyCodePanel /> : undefined}
+					// Party codes need VALORANT running (Riot refuses otherwise), so the
+					// panel shows only once the game is known to be open: a party room
+					// exists, or the process check said so. No flash before it answers.
+					history={
+						channel === "party" && !controller.loginRequired && (!!controller.selectedCid || valorantRunning === true)
+							? <PartyCodePanel />
+							: undefined
+					}
 					members={roomMembers}
 					commands={commandHints}
 					labels={{
 						available: t("chat.available"),
-						unavailable: viewingSaved ? t("chat.savedReadOnly") : matchEnded ? t("chat.matchEnded") : noRoomLabel,
+						unavailable: matchEnded ? t("chat.matchEnded") : noRoomLabel,
 						members: t("chat.roomMembers"),
-						membersEmpty: t("chat.roomMembersEmpty"),
+						membersEmpty: gameClosed && !controller.selectedCid ? t("chat.roomMembersGameClosed") : t("chat.roomMembersEmpty"),
 						allies: t("chat.allies"),
 						enemies: t("chat.enemies"),
 						you: t("chat.you"),
@@ -481,20 +616,21 @@ const Chat = () => {
 					onPickCommand={pickCommand}
 				/>
 			)}
+			</div>
 
 			<main className="flex min-w-0 flex-1 flex-col bg-(--background) px-2 pb-2 pt-4">
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[8px] border border-(--border) bg-(--surface)">
-				{pageError && !controller.loginRequired && (
+				{pageError && !controller.loginRequired && !historyOpen && (
 					<div role="alert" className="shrink-0 border-b border-(--signal-neg)/25 bg-(--signal-neg)/8 px-3 py-2 text-[11px] text-(--signal-neg)">
 						{pageError}
 					</div>
 				)}
 
-				{controller.loading && !historyOpen ? (
-					<div className="flex min-h-0 flex-1 items-center justify-center text-[12px] text-(--text-muted)">
-						{t("chat.loading")}
-					</div>
-				) : controller.loginRequired && !showBot && !historyOpen ? (
+				{historyOpen ? (
+					historyView
+				) : controller.loading ? (
+					<ChatThreadSkeleton label={t("chat.loading")} />
+				) : controller.loginRequired && !showBot ? (
 					<LoginRequiredPanel
 						onRetry={controller.refreshSummary}
 						icon={<LuMessageSquare />}
@@ -519,15 +655,8 @@ const Chat = () => {
 					</LoginRequiredPanel>
 				) : (
 					<>
-						{viewingSaved && (
-							<SavedMatchScoreboard
-								key={savedMatch.matchUuid}
-								matchUuid={savedMatch.matchUuid}
-								ownerPuuid={history.owner}
-							/>
-						)}
 						<ChatThread
-							conversationId={showBot ? DUMMY_BOT_CID : viewingSaved ? `${savedMatch.matchUuid}:${historyRoom}` : historyOpen ? null : controller.selectedCid}
+							conversationId={showBot ? DUMMY_BOT_CID : controller.selectedCid}
 							title={showBot ? botName : threadTitle}
 							icon={
 								showBot ? (
@@ -540,26 +669,16 @@ const Chat = () => {
 									/>
 								) : undefined
 							}
-							subtitle={showBot ? t("chat.dummyBotSubtitle") : viewingSaved ? savedSubtitle : historyOpen ? t("chat.savedReadOnly") : threadSubtitle}
-							messages={showBot ? bot.messages : historyOpen ? historyMessages : controller.visibleMessages}
-							systemLines={showBot || historyOpen ? [] : controller.systemLines}
-							historyLoading={showBot || historyOpen ? false : controller.historyLoading}
-							historyError={showBot || historyOpen ? null : controller.historyError}
+							actions={friendActions}
+							subtitle={showBot ? t("chat.dummyBotSubtitle") : threadSubtitle}
+							messages={showBot ? bot.messages : controller.visibleMessages}
+							systemLines={showBot ? [] : controller.systemLines}
+							historyLoading={showBot ? false : controller.historyLoading}
+							historyError={showBot ? null : controller.historyError}
 							translatedByMessageId={controller.translatedByMessageId}
 							translationErrorByMessageId={controller.translationErrorByMessageId}
 							translatingMessageId={controller.translatingMessageId}
-							labels={{
-								openFriends: t("chat.openFriends"),
-								historyLoading: t("chat.historyLoading"),
-								historyFailed: t("chat.historyFailed"),
-								retryHistory: t("chat.retryHistory"),
-								translate: t("chat.translate"),
-								translating: t("chat.translating"),
-								empty: emptyLabel,
-								running: t("chat.commandRunning"),
-								formatDay,
-								sent: t("chat.sent"),
-							}}
+							labels={threadLabels}
 							onRetryHistory={controller.retryHistory}
 							onTranslate={controller.translateMessage}
 							describeSender={
@@ -575,18 +694,15 @@ const Chat = () => {
 										: describeSender
 							}
 							notice={
-								!isFriends && controller.selectedCid && !historyOpen
+								!isFriends && controller.selectedCid
 									? t("chat.joinedRoom", { room: channelLabels[channel] })
 									: undefined
 							}
 							formatRound={isFriends ? undefined : formatRound}
-							onOpenFriends={(trigger) => {
-								friendsDrawerTriggerRef.current = trigger;
-								setFriendsDrawerOpen(true);
-							}}
+							onOpenFriends={openFriendsDrawer}
 						/>
 						<ChatComposer
-							draft={showBot ? bot.draft : historyOpen ? "" : controller.draft}
+							draft={showBot ? bot.draft : controller.draft}
 							disabled={showBot ? false : !controller.selectedCid || matchEnded}
 							disabledReason={disabledReason}
 							sending={showBot ? bot.sending : controller.sending}
@@ -604,8 +720,10 @@ const Chat = () => {
 				</div>
 			</main>
 
+			{showFriends && (
 			<ChatFriendsPanel
 				friends={controller.friends}
+				loading={controller.loading}
 				search={controller.friendSearch}
 				drawerOpen={friendsDrawerOpen}
 				selectedFriendPuuid={selectedFriendPuuid}
@@ -614,6 +732,7 @@ const Chat = () => {
 					title: t("chat.scopeFriends"),
 					search: t("chat.searchFriends"),
 					empty: t("chat.noFriends"),
+					loading: t("chat.loading"),
 					chat: t("chat.friendChat"),
 					invite: t("chat.invite"),
 					join: t("chat.join"),
@@ -639,6 +758,7 @@ const Chat = () => {
 				onInvite={(friend) => controller.runFriendAction("invite", friend)}
 				onJoin={(friend) => controller.runFriendAction("join", friend)}
 			/>
+			)}
 		</div>
 	);
 };

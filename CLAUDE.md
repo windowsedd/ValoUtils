@@ -21,6 +21,10 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   the shadcn Button and keeps its `color`/`size`/`isDisabled`/`onPress` props.
   `SelectMenu` wraps shadcn Select; rail/status tooltips use Tooltip; the account
   status menu and bot language list use Popover.
+- **Sonner** — toasts. `src/util/toast.tsx` exports `toast` and `AppToaster` (mounted
+  once in `main.tsx`): unstyled Sonner with the app's tokens, bottom-right, up to 3
+  expanded, colour on the icon only. It replaced goey-toast, whose overlapping
+  stack, timestamps and blob-shaped description toasts looked broken.
 - **SWR** — data fetching in the frontend
 - **tauri-plugin-updater** — auto-update via GitHub Releases (`latest.json`, minisign-signed)
 - **Aptabase** — anonymous analytics (hand-rolled HTTP ingest in `src-tauri/src/aptabase.rs`)
@@ -170,6 +174,13 @@ cargo test --lib     # (in src-tauri/) Rust unit tests
 
 `bun run lint` runs Oxlint against the React and TypeScript frontend in `src/`.
 
+README images (`assets/readme/*.webp`) are rendered with Takumi (`takumi-js`, like
+`bun run banner`) by `bun run readme:images --shots <dir>` (`scripts/readme-images.ts`):
+the hero plus one framed window per page from 1280x800 @2x screenshots named
+`live`, `matches`, `chat`, `bot`, `settings`, `about`. Take them with made-up data
+(no real players), e.g. pages mounted with a mocked `__TAURI_INTERNALS__.invoke` and
+captured by headless Chrome (`--window-size=1280,800 --force-device-scale-factor=2`).
+
 For Rust work in `src-tauri/`, load the project skill `rust-best-practices`
 (`.claude/skills/rust-best-practices`, Apollo's Rust handbook): no
 `unwrap()`/`expect()` outside tests (poisoned locks use
@@ -271,14 +282,64 @@ for one agent's equipped counters. It uses the shared authenticated PD client,
 rate gate and auth retry with a 20-second timeout. The parser uses the
 `windowsedd-valorant-api` 0.2.0 response types, normalizes compact uppercase
 agent IDs, rejects mismatched owners and malformed collections, and omits empty
-stat slots. Missing values stay unknown; zero remains zero. The page loads agent
-names/portraits through the existing asset cache, fetches only selected-agent
-stats, and ignores superseded replies. An uncached local account check after
-each PD read rejects account switches; detected switches clear the old roster.
-Refresh clears old account data. Riot
-does not supply level thresholds or stat names in these responses, so the UI
-shows levels/points and numbered stat slots with their IDs; no percentage or
-stat meaning is inferred. No mutations, polling, extra login, or local storage.
+stat slots. Missing values stay unknown; zero remains zero. The page loads agent names, roles, portraits, and gradients through the existing
+asset cache, fetches only selected-agent stats, and ignores superseded replies.
+An uncached local account check after each PD read rejects account switches;
+detected switches clear the old roster. Refresh clears old account data.
+Layout: the agent list is a fixed left column with its own scroll (a strip of
+agent icons on narrow widths), with search, a Lifetime / Act level / Name sort
+(`sortBloomlineRows`) and a mini 10-step Act bar per row. Colours follow the
+agent (`agentAccent`: the brightest gradient colour, lightened for contrast).
+The hero banner holds Lifetime Level, role, Act Level, MP to the next level
+against the Patch 13.06 thresholds, the 10-segment bar with milestones at 1/4/7/10,
+the active Act countdown from `seasons` and Last Act's Level. Portrait upgrades
+are 4 compact rows (unlocked, carried over from `PreviousShortLevel`, or locked
+with the MP needed). The Lifetime Level Reward Track is one 5→30 line; clicking a
+stage shows its rewards and Kingdom Credit prices, opening on the next unreached
+stage (`defaultRewardStage`); all six stages stay in the markup. Equipped stat
+slots are tiles with their IDs (Riot does not supply stat names). No mutations,
+extra login, or local storage.
+
+### Bot page
+
+`src/pages/DummyBot.tsx` uses `PageTabs` (last tab kept in localStorage as
+`valoutils.bot.tab`) and a header relay-status chip that opens Relay. Tabs:
+Custom commands (Chat commands and Match events grouped per event with n/3, an
+editor that sits beside the list from the `@4xl` container width and stacks
+below it on narrower windows, and Presets), Relay (status, launch, diagnostics),
+Conversation (`useDummyBotChat` transcript with a composer, which runs each line
+like a whisper to the bot) and Built-in commands (reference).
+`{{my_…}}` variables (the `.me` preset) normally read your Live Game row. When
+that roster has no "you" (VALORANT closed or no roster), `resolve_custom_messages`
+builds a one-player roster from your career (`quick_stats::career`, saved unless
+stale: Riot ID, this act's rank and RR, level) and reads recent stats from your
+competitive history; `my_agent` falls back to your latest match's agent. With the
+game closed it skips the 15 s roster retry (`valorant_running_async`).
+
+### About page
+
+`src/pages/About.tsx`: one hero (logo, version, update status pill driven by the
+`update:*` events with the indeterminate bar, Check for updates, Release notes)
+with Auto-update and Beta updates tiles (`ToggleFact`, a Switch each; the only
+place for them: `config_set autoUpdate|betaUpdates` plus `valoutils:config-changed`;
+Beta shows Stable/Beta) and Made by; a Links card (GitHub, X; no Discord) and a Support card
+(Open logs folder via `logs_open`, Copy version info, Report a bug → GitHub issues);
+the disclaimer is a footer line. Tooltips (`ui/tooltip.tsx`) have no exit
+animation: Radix waits for animationend before unmounting, and WebView2 pauses
+animations in an unfocused window, which left rail tooltips stuck open.
+
+### Settings page
+
+`src/pages/Settings.tsx` uses real `PageTabs` (one topic at a time; last tab kept as
+`valoutils.settings.tab`): General (language; window: open at startup, display,
+close to tray; sidebar: a chip checklist of tabs over `hiddenTabs`, Logs tab;
+privacy: usage stats), Chat (translation, match chat history, presence masking /
+lobby forwarding / startup presence), Riot & game (request pacing, recent matches;
+launch arguments, enemy team in agent select), AI (provider + `McpSettings`),
+Remote chat (`RemoteSettings`) and Advanced (chat certificate, dev tools, API
+reference, Riot Client chat/Swagger URLs and password). Every group is a
+`SettingsGroup` (small heading over one card, one accent). Auto-update and beta
+updates are switches on About, not in Settings. All rows are translated.
 
 ### Battle pass next rewards
 
@@ -316,6 +377,12 @@ and its `valorant-api-types/src/endpoints/pvp` source.
 Matches uses container width for its shared header/row grid: compact under 40rem,
 agent/KDA/date from 40rem, and all summary statistics from 54rem. This accounts
 for the app rail and page padding; viewport breakpoints clipped the date column.
+The Recent matches card pages through the whole history 20 at a time
+(`match_list [page*20, 20]`; ‹ newer / older ›, "1–20 of 93", the old page stays
+dimmed while the next loads) and sorts the loaded page (`matches/match-sort.ts`:
+newest, oldest, best K/D, most kills, highest ACS, wins first; matches without
+loaded details or without two teams sort last; the choice is kept as
+`valoutils.matches.sort`). Stat sorts say they only sort the current page.
 
 Act Rank keeps border and crystal images in `src/assets/mmr` and resolves them
 with module-relative `new URL` so
@@ -336,13 +403,27 @@ discard an account-switch batch. This stores captured chat only; Riot cannot
 retrieve old match chat that the app never observed. Private, party and pregame
 chat are excluded. Raw API fields are not saved. Writes replace a temporary JSON
 file and surface errors without overwriting unreadable history.
-The Chat rail's History tab (below Friends/Party/Team/All) opens saved matches
-read-only, newest first, with a Team/All switch; it lists only the signed-in
-account's history. The live Team/All sidebars no longer carry the picker.
-A collapsible Scoreboard bar above a saved thread shows every player's line
-(`MatchScoreboard` + `useMatchDetails`, the Matches page's `match_details` cache),
-fetched only when opened. Its rows have a Copy PUUID button (`copyPuuid` on
-`MatchScoreboard`; the Matches page leaves it off).
+Chat's channels are one row of tabs at the top of its side panel
+(`ChatChannelRail`: Friends · Party · Team · All · History, a green dot on live
+rooms); there is no separate Chat rail. The Friends panel shows only for Friends
+and Party. With no Party/Team/All room open, Chat polls `client_config_status`
+every 10 s (`useValorantRunning`) and, when VALORANT isn't running, says to open
+the game instead of "No party chat room detected" (those rooms exist only in game). The Party
+sidebar's invite-code panel shows only once the game is known to be open (a party
+room exists or the check said so), since Riot refuses party codes otherwise. While
+the first summary loads, Chat shows skeletons (`chat/chat-skeleton.tsx`: thread,
+conversation and friend rows), and a thread whose history is loading with no lines
+yet shows skeleton bubbles. Message times and the Translate button appear on hover. History lists
+saved matches newest first, grouped by day, each card with a win/loss edge, map
+art with your agent, score, time, Team/All counts and the latest line (a speaker
+with no Riot ID shows their agent, else "Unknown"). The selected match gets
+`SavedMatchHeader` (map splash, mode, your agent, start time, result and score,
+who spoke, Copy link, Remove) and `SavedMatchTabs`: Team chat · All chat ·
+Match details. The Match details tab (`SavedMatchScoreboard`: AI analysis when the signed-in account played it, then `MatchScoreboard` with your stat line, accuracy, duels and Rounds & kills, via
+`useMatchDetails`, the Matches page's `match_details` cache) fetches only when
+opened; its rows have a Copy PUUID button (`copyPuuid`; the Matches page leaves it
+off). Saved threads end with a read-only line instead of a disabled composer.
+The live Team/All sidebars no longer carry the picker.
 History lists every account with saved chat (`chat_saved_history_accounts`) in an
 account picker; the signed-in account stays live, others are read from the file
 (`chat_saved_history_get`, `args: [puuid]`). While signed in, missing owner and
@@ -450,6 +531,29 @@ Match analysis sends only anonymized scoreboard stats: `You`, `Ally N`, and
 `Enemy N`. Never send other players' Riot IDs, PUUIDs, or party IDs in match
 analysis. Results stay in Matches state by match ID; Regenerate makes a new call.
 
+### Rage replies
+
+`/rage <name or agent>` (`QuickCommand::Rage`, `commands/rage.rs`) runs like the
+other quick commands: whispered to the bot, typed in the composer, or typed in a
+room (swallowed, answered privately). It matches a player of the current Live Game
+snapshot by Riot ID, name start or agent (never you; several matches ask "Which
+one?"), posts the reply from `rageReply` (Bot page → Built-in commands; `{name}`,
+`{agent}`; default "gg, let's focus next round") once via `riot_chat::post_to_room`
+(Team/Pregame for a teammate, All for an enemy; no All chat in agent select), and
+marks them for this match. The chat forwarder in `chat.rs` calls
+`rage::on_room_message` for each relay/XMPP line: a marked player's Team/All line
+gets the reply again, at most 3 replies per match and 60 s apart, and a Dummy Bot
+heads-up (`send_bot_direct`, 20 s apart) quoting their line. `/rage` lists marks,
+`/rage off [name]` clears them; marks reset when the match id changes. Nothing is
+detected automatically and the REST-only path (no relay) gets no auto-replies.
+`rageReplyMode` "ai" (Bot page switch Fixed reply / AI-written) has the Settings →
+AI provider write each reply from `rageAiPrompt` (default `DEFAULT_AI_PROMPT`;
+`{agent}`, `{side}` teammate/enemy, `{name}` also becomes the agent) with the
+`BOT_LINE` system prompt and `clean_ai_line`; the player's Riot ID is never sent.
+Any AI failure falls back to the fixed reply. The Bot page conversation uses
+`ChatComposer` with `useChatCommandHints` (`chat/command-hints.ts`, shared with
+Chat), so "." or "/" suggests every command, `/rage` included.
+
 ### Played before & parties
 
 `commands/encounters.rs` reads your last 10 matches (one match-list request,
@@ -463,7 +567,11 @@ on Live Game roster rows and finished-match scoreboard rows (green: with you,
 red: against, amber: both; split in the tooltip).
 Finished scoreboards colour parties like Live Game: players sharing a
 `partyId` with someone else get a "Party N" number (`match-parties.ts`) and the
-`partyColor` edge/label. MCP marks them "🔵 Party 1" (`party_marks`) in
+`partyColor` edge/label. Rows are grouped under a heading per team (Your team /
+Enemy team, else Blue / Red; rounds won, Won/Lost; deathmatch stays flat), so each
+row has a single 3 px edge that means only "queued together", explained by a
+legend above the table when any party exists. (A team line used to sit beside the
+party line, and Blue's cyan equals Party 1's.) MCP marks them "🔵 Party 1" (`party_marks`) in
 `get_match_details`, and `get_live_match` turns Live Game's detected "Team N"
 labels into the same marks (`party_mark_for_label`). MCP results also carry
 🟢/🔴/⚪ results, 🟢/🔴 RR (`mark_rr`, applied after summaries read the numbers)
@@ -508,6 +616,13 @@ two lost polls in a row, offers Start relay (when the relay is down) and Restart
 through relay (`useRiotClientActions`), and reappears after a later loss if dismissed.
 A failed accept is logged and skipped rather than ending the relay, and `start`
 replaces a relay task that has finished, so Wake recovers a dead relay.
+Upstream Riot chat connections (`xmpp::client::connect_chat_tcp`) use IPv4-first
+Happy Eyeballs (250 ms stagger, 10 s timeout, 1 s transient retry) so broken IPv6
+routes on Windows do not trigger `os error 10060`, and the relay sends a 45 s
+RFC 6120 whitespace keepalive to surface silent network drops. `relay_diagnose`
+(invoked from the In-game Bot → Relay tab) runs live local/loopback DNS,
+Riot Client pairing, upstream DNS, and IPv4/IPv6 TCP + TLS probes, logs the
+summary to the app log (`latest.log`), and returns a copyable secret-free report.
 
 The local chat relay's TLS identity is selectable (config key `presenceCert`, default `deceive`). Built-in identities live in `src-tauri/src/chat_certs.rs`; each has a host, a PFX download URL, and its own cache file `%APPDATA%\ValoUtils\<host>.pfx` (legacy `localhostCert.pfx` is migrated into the deceive slot). `presence:status-set "cert" <id>` switches and restarts the relay; `presence_cert_import` opens a native picker and installs a PFX for an identity. The selected host drives the `chat.host`/`chat.affinities` rewrite in `client_config.rs` and the SAN/loopback validation — the host must resolve only to `127.0.0.1` (DNS-only A record, no AAAA), so a hostname serving the PFX publicly (e.g. behind Cloudflare) cannot also be the chat host.
 
@@ -526,6 +641,26 @@ snapshots; replay linearly animates shared players between consecutive snapshots
 and labels that movement as estimated rather than a recorded trajectory.
 It stops at the final recorded event and resets when the round changes.
 Before the first snapshot, no player positions are shown.
+
+### Match database
+
+`src-tauri/src/match_db.rs` keeps finished matches in SQLite (`rusqlite`, bundled)
+at `%APPDATA%\ValoUtils\matches.db` (WAL): `matches` (owner PUUID, match id,
+start time, `format`, reduced scoreboard JSON; newest 300 per account) and
+`timelines` (round timelines; newest 150), both kept only `KEEP_DAYS` (60) days:
+rows past it are deleted when the database opens each run (matches by start time,
+timelines by save time), and an older match opened from History is not saved.
+`matches.rs` reads memory first, then the
+database off the async runtime (`cached_match` / `cached_timeline`), and writes
+through in the background (`store_match` / `store_timeline`), so Matches, History ->
+Match details, Live Game history and MCP reopen matches after a restart with no PD
+request. Bump `FORMAT_VERSION` when `reduce_match` / `reduce_timeline` output changes:
+older rows are then ignored and refetched. It is only a cache: any database error is
+logged and the app falls back to memory. Settings -> Advanced -> Match database
+(`MatchDbSettings`) shows counts, size and path, and runs `match_db_check`
+(`PRAGMA integrity_check`), `match_db_repair` (REINDEX/VACUUM/ANALYZE when healthy;
+otherwise moves the file aside as `matches.db.broken-<ms>` and starts an empty one)
+and `match_db_clear`.
 
 ### Scoreboard duels
 
@@ -558,24 +693,44 @@ partial rosters do not repeat the same lock; a new match starts fresh tracking.
 The log timestamp is when ValoUtils first observes the lock, including players
 already locked on the first refresh, rather than a server-provided lock time.
 Collection follows Live Game polling (normally every 5 seconds while the app is
-open, including other pages; idle polls every 15 seconds). It adds no extra
-network requests beyond those polls. The pregame player document is reused for
-3 minutes, and the pregame match document for 10 seconds, so a lock that lands
-between those refreshes is observed on the next match-document fetch rather than
-on every tick. A minimized or unfocused window skips ticks until it is visible
+open, including other pages; every 2 seconds in agent select; idle polls every
+15 seconds). It adds no extra network requests beyond those polls. The pregame
+player document is reused for 3 minutes, and the pregame match document for 2
+seconds, so a lock is seen within about 2 s.
+Riot never sends a lock time, so each lock event also carries `afterMs` (ms since
+ValoUtils first saw this agent select) and `fast` (`afterMs` ≤ 5 s,
+`FAST_LOCK_MS`), but only when the previous snapshot, at most 15 s old, was the
+party screen (`was_on_party_screen`: ValoUtils watched the match being found).
+Otherwise `afterMs` is null and the UI keeps the clock time ("before you looked")
+rather than guessing. Pregame players carry `selection` (`locked`, `selected` =
+hovering, or empty), and the pregame match context adds `phaseEndsAt` (stamped at
+fetch from `PhaseTimeRemainingNS`), `enemyLockCount` and `enemyTeamSize`. In a
+match, `match.score` (`ally`, `enemy`) comes from your own chat presence
+(`friends::fetch_own_match_score`, 2 s cap, local request).
+Live Game's banner (`live-scout-table.tsx`) shows map splash, phase and mode, the
+agent-select countdown or round and score, allies/enemies locked, parties, and
+both teams' average rank on one bar; Matchup and Refresh sit in it. Allies in
+agent select get a `LockStatus` badge (⚡ Instalock · N s, ✓ Locked · N s,
+Hovering with the agent faded, Choosing…). Live Game uses `PageTabs` in
+agent select and in a match: Players (banner and roster at full width) and Lock
+order with the allied lock count (`alliedLockEvents`; last tab kept as
+`valoutils.live.tab`), outside a match only Players. Lock order lists the
+first lock on top, "+N s" when timed, ⚡ for instalocks. A player's expanded
+row ends with Recent Match History (`live-player-history.tsx`): columns follow
+the panel's container width, 5 rows then Show all (up to the Recent matches
+setting, max 10), and clicking a row opens that match's `MatchScoreboard` under
+it (`useMatchDetails`, fetched only on open, the player highlighted). A minimized or unfocused window skips ticks until it is visible
 again. Locks may be missed if agent select ends between polls. A GLZ 429 holds
 GLZ reads only and serves the last snapshot with `warning: rateLimited`; it does
 not strike the PD budget. Name and rank enrichment spends the PD budget on the
 current party members before the rest of the roster. Solo queue keeps roster order.
 
 Snapshots also include `events` with stable IDs and `observedAt` Unix milliseconds.
-The Events sidebar on the right of Live Game shows these with agent icons and
+The Lock order tab shows these with agent icons and
 localized agent names, respects hidden player names, and retains the original
 timestamps across refreshes and the transition into the same core game. Events
 are scoped to the current match and collected in memory while the app runs.
-It is a full-height column beside the roster (never overlaying it), so it cannot
-cover player details toggles. Collapsed, it is a narrow strip that still shows
-the count; the collapsed choice is remembered per viewer in localStorage. The
+It used to be a sidebar beside the roster; as a tab it takes no roster width. The
 match summary and roster scroll as one column, with the roster header sticky.
 The Events UI also filters incoming entries and their count against the current
 allied roster (including yourself), excluding enemies and unknown players even
@@ -655,9 +810,10 @@ create/disable/join party code through the existing MCP/riot_chat helpers).
 Only loopback, private LAN, link-local and Tailscale `100.64.0.0/10` (plus IPv6
 ULA/link-local) peers are answered; foreign `Origin`s are refused; every API call
 needs `Authorization: Bearer <remoteToken>`. The QR URL is
-`http://<ip>:<port>/#t=<token>`: the fragment never reaches the server, the page
-moves it to the phone's localStorage and strips it from the address bar. A 401
-unpairs the page. `chat_get` is cached 2.5 s and the party 4 s, so phones add
+`http://<ip>:<port>/#t=<token>`: the fragment never reaches the server, and the page
+saves it to the phone's localStorage while keeping it in the URL fragment so
+"Open in browser" from an in-app QR scanner and "Add to Home Screen" preserve pairing.
+A 401 unpairs the page and strips the stale fragment from the address bar. `chat_get` is cached 2.5 s and the party 4 s, so phones add
 little Riot traffic; the page polls every 3 s (15 s hidden) and only patches the
 message list so the phone keyboard stays open. Addresses come from UDP route
 lookups (no packets sent): Tailscale via `100.100.100.100`, LAN via the default
@@ -674,6 +830,18 @@ a watched friend's INGAME transition, emits an `alert:info` toast plus a Windows
 notification (`tauri-plugin-notification`): "Duo#NA1 started a match ·
 Competitive on Ascent" / "Duo#NA1 won 13–9 on Ascent". The first sighting never
 notifies; the final score is the last presence score seen.
+Presence scores (`partyOwnerMatchScoreAllyTeam`/`EnemyTeam`) and party fields sit
+under `partyPresenceData` on current clients and at the blob root on older ones;
+`friends::valorant_presence` and `presence_proxy::xml::extract_presence_match_state`
+read the nested value first (the Friends scoreline, Live Game score and watch
+results all depend on it).
+The Friends header's Watch button (`WatchActionsButton`, saved as `watchActions`:
+`inviteOnEnd`, `messageOnEnd`, `messageOnStart`; all off by default) adds actions
+for every watched friend: a whisper on match start or end (`fill_message`:
+`{name}`, `{result}`, `{score}`, `{map}`, `{mode}`; empty means none; 300 chars)
+sent to their presence `pid`, and on match end a party invite (same GLZ call as
+`chat_friend_action`) unless your own presence is PREGAME/INGAME. Each runs once
+per change; failures are logged and notified, never retried.
 
 ### Open Riot Client
 
@@ -692,6 +860,13 @@ reply has `runningClient`, `waitingForSignIn` and `relayActive` (the client is
 connected through the XMPP relay). The login panel then shows one Launch
 VALORANT button, and offers Restart through relay only while `relayActive` is
 false; restarting is never needed just to play.
+A fresh launch passes `--launch-product`, but the client often stops on the Play
+page after sign-in, so `watch_game_start` presses Play through
+`/product-launcher/v1/...` `SELF_START_GRACE` (12 s) after sign-in, and once more
+`PLAY_RETRY_AFTER` (25 s) later, unless `game_starting` sees `VALORANT.exe` (the
+launcher stub) or the shipping process. Only processes count: a VALORANT entry in
+`/product-session/v1/external-sessions` can exist from sign-in, and trusting it
+stopped Play from ever being pressed. Every step is logged (`launch: ...`).
 
 ### Close / restart Riot Client
 
@@ -793,6 +968,15 @@ Tools player lookup, History scoreboard.
 - Edit `src/components/parsed-settings-viewer.tsx`
 - Settings come from `settings:profile:view` / `settings:current:view` (decoded in `src-tauri/src/settings_decoder.rs`); the reply includes `settings` and `crosshairs`
 
+### Log files
+
+The app log lives in `%LOCALAPPDATA%\com.windowsedd.valoutils\logs`: `latest.log`
+is this run (`logs::LOG_FILE_NAME`, the Logs page reads it; 2 MB cap within a
+run). At startup, before the logger opens it, `logs::archive_previous_logs` renames
+the previous `latest.log` (and a pre-rename `ValoUtils.log`) to
+`<date>_<time>.log` from its first entry (`-2` etc. on a clash, `previous.log` if
+unreadable) and keeps the newest 20 archives.
+
 ## Gotchas
 
 - The Riot Client lockfile may not exist if Riot Client is not running — `get_riot_client_info()` returns `Err` in that case; commands surface it as `{ error }` JSON.
@@ -810,7 +994,7 @@ Tools player lookup, History scoreboard.
 
 - **Windows only** — relies on `%LOCALAPPDATA%`, WebView2, and the Riot Client lockfile
 - **Single instance** — `tauri-plugin-single-instance` (first plugin in `lib.rs`) makes a second launch focus the running window and exit, so the relay, config server and window are never duplicated
-- **Tray** — `src-tauri/src/tray.rs` (tauri `tray-icon` feature): left-click or Open shows the window, Quit exits. The menu shows chat status ("Chat connected · Online", also the tooltip, refreshed every 3 s from in-memory relay state), Launch VALORANT (relay launch, result as a Windows notification) and a Presence submenu (`presence_proxy::change_mode`). Presence defaults to `online` for new configs. The close button hides the main window to the tray unless `closeToTray` is false (Settings → Application), because the relay, config server, MCP and remote chat live in this process and quitting drops Riot chat. The first hide shows a one-time Windows notification (`trayHintShown`)
+- **Tray** — `src-tauri/src/tray.rs` (tauri `tray-icon` feature): left-click or Open shows the window, Quit exits. The menu shows chat status ("Chat connected · Online", also the tooltip, refreshed every 3 s from in-memory relay state), Launch VALORANT (relay launch, result as a Windows notification), a Presence submenu (`presence_proxy::change_mode`) and a Move to display submenu (`display::tray_displays` / `move_to_display`: one checked entry per connected display, rebuilt on the 3 s tick when displays change; choosing one shows the window centred there, re-maximizes it if it was maximized, and saves it as `startupMonitor`). Presence defaults to `online` for new configs. The close button hides the main window to the tray unless `closeToTray` is false (Settings → Application), because the relay, config server, MCP and remote chat live in this process and quitting drops Riot chat. The first hide shows a one-time Windows notification (`trayHintShown`)
 - **Riot Client must be running** to save/load profiles (lockfile must exist)
 - **Valorant must be closed** when loading a profile (Riot Client applies settings on next launch)
 - No cloud sync — profiles are local JSON in `%APPDATA%\ValoUtils`

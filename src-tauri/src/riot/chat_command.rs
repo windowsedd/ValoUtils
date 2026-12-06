@@ -22,6 +22,20 @@ use serde::{Deserialize, Serialize};
 
 pub const HISTORY_TRANSLATE_MAX: usize = 10;
 pub const HISTORY_TRANSLATE_DEFAULT: usize = 1;
+pub const DIRECT_SPLIT_MAX: usize = 12;
+pub const GROUP_SPLIT_MAX: usize = 5;
+
+/// Splits a resolved custom command body on `||` and newlines into trimmed,
+/// non-empty messages capped at `max_parts`.
+pub fn split_custom_messages(body: &str, max_parts: usize) -> Vec<String> {
+    body.split("||")
+        .flat_map(str::lines)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .take(max_parts)
+        .map(str::to_string)
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,10 +47,55 @@ pub enum CustomCommandWhen {
     OnMatchEnd,
 }
 
+fn default_custom_command_enabled() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CustomCommandQueueScope {
+    #[default]
+    All,
+    Competitive,
+    Standard,
+}
+
+impl CustomCommandQueueScope {
+    /// Whether this scope allows a lifecycle command to fire in `queue_id`.
+    /// `Standard` excludes warmup/casual/custom modes (Deathmatch, TDM, Escalation,
+    /// Snowball, Skirmish, Custom) while keeping Competitive, Unrated, Swiftplay,
+    /// Spike Rush, Premier, etc.
+    pub fn matches_queue(self, queue_id: Option<&str>) -> bool {
+        match self {
+            Self::All => true,
+            Self::Competitive => {
+                queue_id.is_some_and(|queue| queue.trim().eq_ignore_ascii_case("competitive"))
+            }
+            Self::Standard => match queue_id {
+                None => true,
+                Some(raw) => {
+                    let q = raw.trim().to_ascii_lowercase();
+                    !q.is_empty()
+                        && q != "custom"
+                        && q != "deathmatch"
+                        && q != "hurm"
+                        && q != "ggteam"
+                        && q != "snowball"
+                        && !q.starts_with("skirmish")
+                }
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomBotCommand {
     #[serde(default)]
     pub when: CustomCommandWhen,
+    #[serde(default = "default_custom_command_enabled")]
+    pub enabled: bool,
+    #[serde(default, rename = "queueScope")]
+    pub queue_scope: CustomCommandQueueScope,
     pub trigger: String,
     pub action: String,
     #[serde(default)]
@@ -75,6 +134,8 @@ pub fn is_reserved_custom_trigger(raw: &str) -> bool {
             | ".party"
             | ".code"
             | ".help"
+            | ".ai"
+            | ".ask"
             | "$online"
             | "$offline"
             | "$mobile"
@@ -94,7 +155,8 @@ pub fn find_custom_command(input: &str, commands: &[CustomBotCommand]) -> Option
     commands
         .iter()
         .find(|item| {
-            item.when == CustomCommandWhen::Command
+            item.enabled
+                && item.when == CustomCommandWhen::Command
                 && normalize_custom_trigger(&item.trigger) == wanted
         })
         .cloned()
@@ -133,7 +195,8 @@ pub fn find_lifecycle_commands(
     commands
         .iter()
         .filter(|item| {
-            item.when == when
+            item.enabled
+                && item.when == when
                 && item.action.trim().eq_ignore_ascii_case("send")
                 && !item.message.trim().is_empty()
         })
@@ -484,6 +547,11 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
     (&["dodge"], &["/dodge", "Leaves agent select. Only runs when whispered to me."]),
     (&["party"], &["/party join <code or link>   /party leave", "Joins a party by invite code, or leaves your party."]),
     (&["code"], &["/code create", "Creates your party's invite code and link, sent only to you."]),
+    (&["rage"], &[
+        "/rage <name or agent>   /rage off <name>   /rage",
+        "Posts your calm reply once to someone raging, then answers them",
+        "up to 2 more times (60 s apart) and tells you when they rage again.",
+    ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",
         "Sets how friends see you. $enable / $disable turn the masking on or off.",
@@ -496,8 +564,9 @@ const HELP_OVERVIEW: &[&str] = &[
     "Match: /who /met /rr /last /tran",
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
+    "Rage: /rage <name or agent> replies calmly to a raging player",
     "Presence: $online $offline $mobile $status",
-    "In party/team/all chat: /tran /who /met /rr /last /help and $ commands.",
+    "In party/team/all chat: /tran /who /met /rr /last /rage /help and $ commands.",
     "Details: /help <command>, e.g. /help tran",
 ];
 
@@ -520,15 +589,20 @@ pub fn help_lines(topic: Option<&str>) -> Vec<String> {
 /// Not reserved: players saved custom triggers with these names (a `.last`
 /// that runs `.tran team 3` is common) before they existed, so a saved trigger
 /// wins wherever both match.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuickCommand {
     Who,
     Rr,
     Last,
     Met,
+    /// `/rage <player>`, `/rage off <player>`, `/rage` (list): see `commands::rage`.
+    Rage(String),
 }
 
 pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
+    if let Some(rest) = command_rest(input, "rage") {
+        return Some(QuickCommand::Rage(rest.to_string()));
+    }
     [
         ("who", QuickCommand::Who),
         ("rr", QuickCommand::Rr),
@@ -695,6 +769,8 @@ mod tests {
     fn a_lifecycle_command_keeps_its_own_destination() {
         let command = CustomBotCommand {
             when: CustomCommandWhen::OnMatchEnd,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: String::new(),
             action: "send".into(),
             channel: "party".into(),
@@ -722,6 +798,8 @@ mod tests {
         for channel in ["", "direct", "DIRECT", "  "] {
             let command = CustomBotCommand {
                 when: CustomCommandWhen::OnPregame,
+                enabled: true,
+                queue_scope: CustomCommandQueueScope::All,
                 trigger: String::new(),
                 action: "send".into(),
                 channel: channel.into(),
@@ -867,6 +945,8 @@ mod tests {
     ) -> CustomBotCommand {
         CustomBotCommand {
             when,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: trigger.into(),
             action: action.into(),
             channel: channel.into(),
@@ -888,12 +968,91 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(command.when, CustomCommandWhen::Command);
+        assert!(command.enabled);
+        assert_eq!(command.queue_scope, CustomCommandQueueScope::All);
+    }
+
+    #[test]
+    fn queue_scope_filters_warmup_and_competitive_modes() {
+        use CustomCommandQueueScope::*;
+        assert!(All.matches_queue(Some("deathmatch")));
+        assert!(All.matches_queue(Some("")));
+        assert!(All.matches_queue(None));
+
+        assert!(Competitive.matches_queue(Some("competitive")));
+        assert!(Competitive.matches_queue(Some("COMPETITIVE")));
+        assert!(!Competitive.matches_queue(Some("unrated")));
+        assert!(!Competitive.matches_queue(Some("deathmatch")));
+        assert!(!Competitive.matches_queue(None));
+
+        assert!(Standard.matches_queue(Some("competitive")));
+        assert!(Standard.matches_queue(Some("unrated")));
+        assert!(Standard.matches_queue(Some("swiftplay")));
+        assert!(Standard.matches_queue(Some("premier")));
+        assert!(!Standard.matches_queue(Some("deathmatch")));
+        assert!(!Standard.matches_queue(Some("hurm")));
+        assert!(!Standard.matches_queue(Some("ggteam")));
+        assert!(!Standard.matches_queue(Some("skirmish2v2")));
+        assert!(!Standard.matches_queue(Some("custom")));
+        assert!(!Standard.matches_queue(Some("")));
+    }
+
+    #[test]
+    fn disabled_custom_commands_are_skipped_for_triggers_and_lifecycle() {
+        let mut manual = custom(CustomCommandWhen::Command, ".gg", "send", "team", "gg");
+        manual.enabled = false;
+        let mut lifecycle = custom(
+            CustomCommandWhen::OnMatchStart,
+            "",
+            "send",
+            "direct",
+            "scout",
+        );
+        lifecycle.enabled = false;
+        let active_lifecycle = custom(
+            CustomCommandWhen::OnMatchStart,
+            "",
+            "send",
+            "all",
+            "gl hf!",
+        );
+
+        assert!(find_custom_command(".gg", &[manual]).is_none());
+        assert_eq!(
+            find_lifecycle_commands(
+                &[lifecycle, active_lifecycle.clone()],
+                CustomCommandWhen::OnMatchStart,
+            ),
+            vec![active_lifecycle]
+        );
+    }
+
+    #[test]
+    fn ai_and_ask_are_reserved_custom_triggers() {
+        for trigger in [".ai", "/ai", ".ask", "/ask"] {
+            assert!(is_reserved_custom_trigger(trigger), "{trigger}");
+        }
+    }
+
+    #[test]
+    fn split_custom_messages_splits_on_double_pipe_and_newlines_with_cap() {
+        assert_eq!(
+            split_custom_messages("Line 1 || Line 2\nLine 3 ||   || Line 4", 10),
+            vec!["Line 1", "Line 2", "Line 3", "Line 4"]
+        );
+        assert_eq!(
+            split_custom_messages("a || b || c || d", 2),
+            vec!["a", "b"]
+        );
+        assert!(split_custom_messages("  || \n  ", 5).is_empty());
     }
 
     #[test]
     fn lifecycle_lookup_returns_every_valid_entry_in_saved_order() {
         let invalid = CustomBotCommand {
             when: CustomCommandWhen::OnMatchStart,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: String::new(),
             action: "tran".into(),
             channel: "team".into(),
@@ -903,6 +1062,8 @@ mod tests {
         };
         let first = CustomBotCommand {
             when: CustomCommandWhen::OnMatchStart,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: String::new(),
             action: "send".into(),
             channel: "direct".into(),
@@ -930,6 +1091,8 @@ mod tests {
     fn lifecycle_lookup_skips_empty_messages_and_accepts_group_rooms() {
         let empty = CustomBotCommand {
             when: CustomCommandWhen::OnPregame,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: String::new(),
             action: "send".into(),
             channel: "direct".into(),
@@ -1267,6 +1430,8 @@ mod tests {
     fn blank_custom_language_is_none_and_preserves_a_message_starting_with_none() {
         let command = CustomBotCommand {
             when: CustomCommandWhen::Command,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: "pass".into(),
             action: "send".into(),
             channel: "team".into(),
@@ -1296,6 +1461,8 @@ mod tests {
         let commands = vec![
             CustomBotCommand {
                 when: CustomCommandWhen::Command,
+                enabled: true,
+                queue_scope: CustomCommandQueueScope::All,
                 trigger: "gg".into(),
                 action: "send".into(),
                 channel: "team".into(),
@@ -1305,6 +1472,8 @@ mod tests {
             },
             CustomBotCommand {
                 when: CustomCommandWhen::Command,
+                enabled: true,
+                queue_scope: CustomCommandQueueScope::All,
                 trigger: ".last".into(),
                 action: "tran".into(),
                 channel: "party".into(),
@@ -1333,6 +1502,8 @@ mod tests {
     fn finds_a_saved_command_without_losing_its_template() {
         let command = CustomBotCommand {
             when: CustomCommandWhen::Command,
+            enabled: true,
+            queue_scope: CustomCommandQueueScope::All,
             trigger: "scout".into(),
             action: "send".into(),
             channel: "team".into(),

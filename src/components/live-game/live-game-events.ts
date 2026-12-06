@@ -10,6 +10,8 @@ export const liveStatsRequestKey = (puuids: readonly string[], queueId: string) 
 export const livePlayerStatsKey = (puuid: string) => puuid.toLowerCase();
 
 export const LIVE_POLL_MS = 5000;
+/** Agent select: locks are timed by when a poll sees them (Riot sends no lock time). */
+export const LIVE_PREGAME_POLL_MS = 2000;
 // Idle means VALORANT is not running — the client puts you in a party of one the
 // moment it is. Nothing can change until it launches, so stop asking so often.
 export const LIVE_IDLE_POLL_MS = 15000;
@@ -17,12 +19,13 @@ export const LIVE_MAX_POLL_MS = 30000;
 
 /**
  * Delay before the next Live Game poll. An unchanged answer doubles the wait up
- * to 30s; any change snaps back to 5s. Agent select and a party in queue stay
- * at 5s so locks and a found match land quickly.
+ * to 30s; any change snaps back to 5s. A party in queue stays at 5s so a found
+ * match lands quickly, and agent select polls every 2s so locks are timed closely.
  */
 export const nextLivePollDelay = (state: string, unchanged: boolean, previousDelay: number, inQueue = false) => {
   if (state === "idle") return LIVE_IDLE_POLL_MS;
-  if (state === "pregame" || inQueue || !unchanged) return LIVE_POLL_MS;
+  if (state === "pregame") return LIVE_PREGAME_POLL_MS;
+  if (inQueue || !unchanged) return LIVE_POLL_MS;
   return Math.min(Math.max(previousDelay, LIVE_POLL_MS) * 2, LIVE_MAX_POLL_MS);
 };
 

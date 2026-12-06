@@ -5,6 +5,7 @@ import {
   getSeasonAssets,
   getTiers,
   getWeaponSkin,
+  getWeapons,
   weaponSkinKey,
   type AgentAsset,
   type CardAsset,
@@ -12,6 +13,7 @@ import {
   type SeasonAsset,
   type SkinAsset,
   type TierAsset,
+  type WeaponAsset,
 } from "@/util/valorant-assets";
 import { useAgentAssets } from "@/util/use-agent-assets";
 import { useEffect, useMemo, useState } from "react";
@@ -23,6 +25,8 @@ export type LiveGameAssets = {
   seasons: Map<string, SeasonAsset>;
   skins: Map<string, SkinAsset | null>;
   cards: Map<string, CardAsset | null>;
+  /** Default (standard skin) art per weapon uuid, shown when a skin has none. */
+  weapons: Map<string, WeaponAsset>;
 };
 
 async function pooled<T>(tasks: (() => Promise<T>)[], concurrency = 4): Promise<T[]> {
@@ -45,13 +49,14 @@ export const useLiveGameAssets = (players: LivePlayer[]): LiveGameAssets => {
     seasons: new Map(),
     skins: new Map(),
     cards: new Map(),
+    weapons: new Map(),
   });
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getTiers(), getMaps(), getSeasonAssets()]).then(
-      ([tiers, maps, seasons]) => {
-        if (!cancelled) setAssets((current) => ({ ...current, tiers, maps, seasons }));
+    Promise.all([getTiers(), getMaps(), getSeasonAssets(), getWeapons()]).then(
+      ([tiers, maps, seasons, weapons]) => {
+        if (!cancelled) setAssets((current) => ({ ...current, tiers, maps, seasons, weapons }));
       },
     );
     return () => {

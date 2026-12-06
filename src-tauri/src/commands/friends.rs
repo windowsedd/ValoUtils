@@ -7,8 +7,9 @@
 //!     carrying the VALORANT-specific detail (queue, session state, live score,
 //!     party, player card, competitive tier).
 //!
-//! Presences only exist for online players, so a friend with no matching
-//! presence entry is offline — that is the only reliable offline signal here.
+//! A friend with no matching presence entry is offline. An entry is not proof
+//! of being online, though: its `state` can be `offline` (appearing offline)
+//! or `mobile` (phone app only), and those count as offline too.
 
 use crate::riot::error::RiotError;
 use crate::riot::client::{self as riot_client, RiotState};
@@ -68,6 +69,10 @@ fn valorant_presence(presence: &Value) -> Option<Value> {
 
     let match_data = blob.get("matchPresenceData").cloned().unwrap_or(json!({}));
     let player = blob.get("playerPresenceData").cloned().unwrap_or(json!({}));
+    // Current clients nest the party fields, the live score included, under
+    // partyPresenceData; older ones put them at the blob root.
+    let party = blob.get("partyPresenceData").cloned().unwrap_or(json!({}));
+    let party_field = |key: &str| party.get(key).or_else(|| blob.get(key)).cloned();
 
     // `queueId` / `sessionLoopState` live under matchPresenceData on current
     // clients but sat at the blob root on older ones — check both.
@@ -86,11 +91,11 @@ fn valorant_presence(presence: &Value) -> Option<Value> {
         "sessionLoopState": session_loop_state,
         "provisioningFlow": provisioning_flow,
         "matchMap": first_str([match_data.get("matchMap")]),
-        "allyScore": blob.get("partyOwnerMatchScoreAllyTeam").and_then(|v| v.as_i64()),
-        "enemyScore": blob.get("partyOwnerMatchScoreEnemyTeam").and_then(|v| v.as_i64()),
-        "partyId": first_str([blob.get("partyId")]),
-        "partySize": blob.get("partySize").and_then(|v| v.as_i64()),
-        "maxPartySize": blob.get("maxPartySize").and_then(|v| v.as_i64()),
+        "allyScore": party_field("partyOwnerMatchScoreAllyTeam").and_then(|v| v.as_i64()),
+        "enemyScore": party_field("partyOwnerMatchScoreEnemyTeam").and_then(|v| v.as_i64()),
+        "partyId": first_str([party.get("partyId"), blob.get("partyId")]),
+        "partySize": party_field("partySize").and_then(|v| v.as_i64()),
+        "maxPartySize": party_field("maxPartySize").and_then(|v| v.as_i64()),
         "isIdle": blob.get("isIdle").and_then(|v| v.as_bool()).unwrap_or(false),
         // Current clients nest these under playerPresenceData; older ones put
         // them at the blob root (as the Chat friend list also reads them).
@@ -152,8 +157,19 @@ pub(crate) fn valorant_presence_public(presence: &Value) -> Option<Value> {
     valorant_presence(presence)
 }
 
+/// Whether a presence entry means the friend is really online. The presences
+/// list also carries `offline` (someone appearing offline, or the entry Riot
+/// keeps after they quit) and `mobile` (only the Riot phone app), and counting
+/// those showed such friends as online. Same states the chat presence tracker
+/// accepts; an entry with no state at all keeps the old "present = online".
+fn presence_is_online(presence: &Value) -> bool {
+    let state = first_str([presence.get("state")]).to_ascii_lowercase();
+    matches!(state.as_str(), "" | "chat" | "away" | "dnd" | "online")
+}
+
 /// How much a presence entry is worth when one player has several. Higher wins.
-/// A game presence carries the `private` blob; the `riot_client` launcher entry
+/// An online entry always beats an offline/mobile one. Among those, a game
+/// presence carries the `private` blob; the `riot_client` launcher entry
 /// carries nothing and must never displace it.
 fn presence_rank(presence: &Value) -> u8 {
     let product = first_str([presence.get("product")]);
@@ -163,11 +179,16 @@ fn presence_rank(presence: &Value) -> u8 {
         .map(|s| !s.trim().is_empty())
         .unwrap_or(false);
 
-    match (product.as_str(), has_private) {
+    let kind = match (product.as_str(), has_private) {
         ("valorant", true) => 4,
         (_, true) => 3, // in another Riot game
         ("riot_client", _) => 1,
         _ => 2,
+    };
+    if presence_is_online(presence) {
+        kind + 10
+    } else {
+        kind
     }
 }
 
@@ -242,7 +263,9 @@ pub async fn friends_get(riot: State<'_, RiotState>) -> Result<Value, ()> {
                 }
 
                 let presence = presences.get(&id_root(&puuid)).copied().unwrap_or(&empty);
-                let has_presence = presence.get("puuid").is_some() || presence.get("pid").is_some();
+                let has_presence = (presence.get("puuid").is_some()
+                    || presence.get("pid").is_some())
+                    && presence_is_online(presence);
                 let state = first_str([presence.get("state")]);
                 let product = first_str([presence.get("product")]);
                 let valorant = valorant_presence(presence);
@@ -371,5 +394,52 @@ mod tests {
         let menus = vec![json!({ "puuid": "me", "product": "valorant", "private": blob("MENUS") })];
         assert_eq!(own_match_score(&menus, "me"), None);
         assert_eq!(own_match_score(&presences, "nobody"), None);
+    }
+
+    #[test]
+    fn the_score_is_read_from_party_presence_data_on_current_clients() {
+        let nested = base64::engine::general_purpose::STANDARD.encode(
+            json!({
+                "matchPresenceData": { "sessionLoopState": "INGAME", "queueId": "competitive", "matchMap": "/Game/Maps/Bonsai/Bonsai" },
+                "partyPresenceData": {
+                    "partyId": "party-1", "partySize": 2, "maxPartySize": 5,
+                    "partyOwnerMatchScoreAllyTeam": 9, "partyOwnerMatchScoreEnemyTeam": 4
+                },
+            })
+            .to_string(),
+        );
+        let game = valorant_presence(&json!({ "puuid": "f", "product": "valorant", "private": nested }))
+            .expect("valorant presence");
+        assert_eq!(game["allyScore"], 9);
+        assert_eq!(game["enemyScore"], 4);
+        assert_eq!(game["partyId"], "party-1");
+        assert_eq!(game["partySize"], 2);
+        assert_eq!(game["matchMap"], "/Game/Maps/Bonsai/Bonsai");
+    }
+
+    #[test]
+    fn offline_and_mobile_presences_are_not_online() {
+        for state in ["offline", "mobile", "OFFLINE"] {
+            assert!(
+                !presence_is_online(&json!({ "puuid": "f", "state": state })),
+                "{state}"
+            );
+        }
+        for state in ["chat", "away", "dnd", ""] {
+            assert!(
+                presence_is_online(&json!({ "puuid": "f", "state": state })),
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_online_entry_outranks_an_offline_game_entry() {
+        let offline_game = json!({ "puuid": "f", "product": "valorant", "state": "offline", "private": blob("MENUS") });
+        let online_client = json!({ "puuid": "f", "product": "riot_client", "state": "chat" });
+        assert!(presence_rank(&online_client) > presence_rank(&offline_game));
+        // Among online entries the game presence still wins over the launcher.
+        let online_game = json!({ "puuid": "f", "product": "valorant", "state": "dnd", "private": blob("INGAME") });
+        assert!(presence_rank(&online_game) > presence_rank(&online_client));
     }
 }

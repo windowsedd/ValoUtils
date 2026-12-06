@@ -1,28 +1,22 @@
 import type { ChatChannel } from "@/types/chat";
-import type { ComponentType } from "react";
-import { FaComments, FaUsers, FaShieldHalved, FaGlobe, FaClockRotateLeft } from "react-icons/fa6";
 
 type ChannelAvailability = Record<ChatChannel, boolean>;
 type ChannelLabels = Record<ChatChannel, string>;
 
-const channels: Array<{ id: ChatChannel; icon: ComponentType<{ className?: string }> }> = [
-	{ id: "friends", icon: FaComments },
-	{ id: "party", icon: FaUsers },
-	{ id: "team", icon: FaShieldHalved },
-	{ id: "all", icon: FaGlobe },
-];
-
 export const visibleChatChannels: ChatChannel[] = ["friends", "party", "team", "all"];
 
-const visibleChannels = channels.filter((channel) => visibleChatChannels.includes(channel.id));
-
-const railButtonClass = (active: boolean) =>
-	`relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-[6px] border border-transparent px-1 text-[10px] font-medium uppercase tracking-[0.06em] outline-none transition-[color,background-color,border-color] duration-150 focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] ${
+const tabClass = (active: boolean) =>
+	`relative flex h-7 min-w-0 flex-auto items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] whitespace-nowrap font-medium outline-none transition-[color,background-color,box-shadow] duration-150 focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] ${
 		active
-			? "bg-[rgba(128,100,233,0.15)] border-[rgba(128,100,233,0.2)] text-(--accent-selected)"
-			: "text-(--text-muted) hover:bg-(--surface-hover) hover:text-(--text-primary)"
+			? "bg-(--surface) text-(--text-primary) shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
+			: "text-(--text-muted) hover:text-(--text-secondary)"
 	}`;
 
+/**
+ * Chat's channels as one row of tabs at the top of the side panel. It used to
+ * be a second icon rail beside the app's own; tabs give that width back to the
+ * conversation. A green dot marks a room that is live right now.
+ */
 export const ChatChannelRail = ({
 	selected,
 	available,
@@ -35,17 +29,16 @@ export const ChatChannelRail = ({
 	available: ChannelAvailability;
 	labels: ChannelLabels;
 	onSelect: (channel: ChatChannel) => void;
-	/** Saved match chat, below the live channels. */
+	/** Saved match chat, after the live channels. */
 	history?: { active: boolean; label: string; count: number; onOpen: () => void };
 }) => (
 	<nav
 		aria-label="Chat channels"
-		className="flex w-19 shrink-0 flex-col gap-px border-r border-(--line) bg-(--panel) px-1.5 py-2"
+		className="mx-2.5 mt-3 mb-2 flex shrink-0 items-center gap-0.5 rounded-[9px] border border-(--border) bg-(--control) p-0.5"
 	>
-		{visibleChannels.map(({ id, icon: Icon }) => {
+		{visibleChatChannels.map((id) => {
 			const active = selected === id && !history?.active;
-			// Subordinate to the app rail: this one marks itself with a tick and a
-			// raised fill, so the two rails don't both shout the inverted block.
+			const live = id !== "friends" && available[id];
 			return (
 				<button
 					key={id}
@@ -53,32 +46,27 @@ export const ChatChannelRail = ({
 					aria-pressed={active}
 					data-channel-available={String(available[id])}
 					onClick={() => onSelect(id)}
-					className={`${railButtonClass(active)} ${!available[id] && id !== "friends" ? "opacity-45" : ""}`}
+					className={tabClass(active)}
 				>
-					<Icon className="text-base" />
 					<span>{labels[id]}</span>
-					{!available[id] && id !== "friends" && (
-						<span className="sr-only">{`${labels[id]} unavailable`}</span>
-					)}
+					{live && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-(--signal-pos)" />}
+					{!available[id] && id !== "friends" && <span className="sr-only">{`${labels[id]} unavailable`}</span>}
 				</button>
 			);
 		})}
 		{history && (
 			<>
-				<div aria-hidden="true" className="mx-2 my-1.5 border-t border-(--line)" />
+				<span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-(--border)" />
 				<button
 					type="button"
 					aria-pressed={history.active}
 					data-chat-history=""
 					onClick={history.onOpen}
-					className={railButtonClass(history.active)}
+					className={tabClass(history.active)}
 				>
-					<FaClockRotateLeft className="text-base" />
 					<span>{history.label}</span>
 					{history.count > 0 && (
-						<span className="absolute right-1 top-1 rounded-full bg-(--control) px-1 text-[9px] tabular-nums tracking-normal text-(--text-secondary)">
-							{history.count}
-						</span>
+						<span className="shrink-0 text-[10px] text-(--text-muted) [font-variant-numeric:tabular-nums]">{history.count}</span>
 					)}
 				</button>
 			</>

@@ -57,6 +57,54 @@ impl MatchTimelineCache {
     }
 }
 
+/// A scoreboard from memory, else from `matches.db` (read off the async
+/// runtime); a database hit is kept in memory for the rest of the run.
+async fn cached_match(cache: &MatchCache, puuid: &str, match_id: &str) -> Option<Value> {
+    let key = cache_key(puuid, match_id);
+    if let Some(hit) = cache.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned() {
+        return Some(hit);
+    }
+    let (owner, id) = (puuid.to_string(), match_id.to_string());
+    let stored = tauri::async_runtime::spawn_blocking(move || crate::match_db::get_match(&owner, &id))
+        .await
+        .ok()
+        .flatten()?;
+    cache.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, stored.clone());
+    Some(stored)
+}
+
+/// Keeps a scoreboard in memory and saves it to `matches.db` in the background.
+fn store_match(cache: &MatchCache, puuid: &str, match_id: &str, scoreboard: &Value) {
+    cache
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(cache_key(puuid, match_id), scoreboard.clone());
+    let (owner, id, value) = (puuid.to_string(), match_id.to_string(), scoreboard.clone());
+    tauri::async_runtime::spawn_blocking(move || crate::match_db::put_match(&owner, &id, &value));
+}
+
+/// A timeline from memory, else from `matches.db`.
+async fn cached_timeline(timelines: &MatchTimelineCache, match_id: &str) -> Option<Value> {
+    if let Some(hit) = timelines.get(match_id) {
+        return Some(hit);
+    }
+    let id = match_id.to_string();
+    let stored = tauri::async_runtime::spawn_blocking(move || crate::match_db::get_timeline(&id))
+        .await
+        .ok()
+        .flatten()?;
+    timelines.insert(match_id, stored.clone());
+    Some(stored)
+}
+
+/// Keeps a timeline in memory and saves it to `matches.db` in the background.
+fn store_timeline(timelines: &MatchTimelineCache, match_id: &str, timeline: Value) {
+    timelines.insert(match_id, timeline.clone());
+    let id = match_id.to_string();
+    tauri::async_runtime::spawn_blocking(move || crate::match_db::put_timeline(&id, &timeline));
+}
+
 fn arg(args: &[Value], index: usize) -> Option<String> {
     args.get(index)
         .and_then(|v| v.as_str())
@@ -605,8 +653,7 @@ pub async fn match_summaries(
 
     let mut delivered = Vec::new();
     for match_id in ids {
-        let key = cache_key(&api.puuid, &match_id);
-        let cached = cache.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned();
+        let cached = cached_match(&cache, &api.puuid, &match_id).await;
         let reduced = match cached {
             Some(hit) => hit,
             None => {
@@ -634,12 +681,8 @@ pub async fn match_summaries(
                     .unwrap_or_default();
                 let names = resolve_missing_names(&api, &players).await;
                 let reduced = reduce_match(&details, &names, &api.puuid);
-                timelines.insert(&match_id, reduce_timeline(&details));
-                cache
-                    .0
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(cache_key(&api.puuid, &match_id), reduced.clone());
+                store_timeline(&timelines, &match_id, reduce_timeline(&details));
+                store_match(&cache, &api.puuid, &match_id, &reduced);
                 reduced
             }
         };
@@ -676,13 +719,7 @@ pub async fn match_details(
         })
         .unwrap_or_default();
 
-    if let Some(hit) = cache
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&cache_key(&own_puuid, &match_id))
-        .cloned()
-    {
+    if let Some(hit) = cached_match(&cache, &own_puuid, &match_id).await {
         return Ok(json!({ "success": true, "match": hit, "cached": true }));
     }
 
@@ -707,12 +744,8 @@ pub async fn match_details(
 
     Ok(match result {
         Ok((reduced, timeline)) => {
-            timelines.insert(&match_id, timeline);
-            cache
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(cache_key(&own_puuid, &match_id), reduced.clone());
+            store_timeline(&timelines, &match_id, timeline);
+            store_match(&cache, &own_puuid, &match_id, &reduced);
             json!({ "success": true, "match": reduced, "cached": false })
         }
         Err(e) => match super::rate_limited_reply(&e.to_string()).await {
@@ -737,7 +770,7 @@ pub async fn match_timeline(
     let Some(match_id) = arg(&args, 0).filter(|s| !s.trim().is_empty()) else {
         return Ok(json!({ "success": false, "error": "No match id" }));
     };
-    if let Some(timeline) = timelines.get(&match_id) {
+    if let Some(timeline) = cached_timeline(&timelines, &match_id).await {
         return Ok(json!({ "success": true, "matchId": match_id, "timeline": timeline }));
     }
 
@@ -752,7 +785,7 @@ pub async fn match_timeline(
 
     Ok(match result {
         Ok(timeline) => {
-            timelines.insert(&match_id, timeline.clone());
+            store_timeline(&timelines, &match_id, timeline.clone());
             json!({ "success": true, "matchId": match_id, "timeline": timeline })
         }
         Err(e) => match super::rate_limited_reply(&e.to_string()).await {
@@ -763,6 +796,52 @@ pub async fn match_timeline(
             None => json!({ "success": false, "matchId": match_id, "error": e }),
         },
     })
+}
+
+/// Settings -> Advanced -> Match database: path, size and row counts.
+#[tauri::command]
+pub async fn match_db_status() -> Result<Value, ()> {
+    Ok(tauri::async_runtime::spawn_blocking(crate::match_db::status)
+        .await
+        .unwrap_or_else(|error| json!({ "success": false, "error": error.to_string() })))
+}
+
+/// Runs the SQLite integrity check on `matches.db`.
+#[tauri::command]
+pub async fn match_db_check() -> Result<Value, ()> {
+    Ok(tauri::async_runtime::spawn_blocking(crate::match_db::check)
+        .await
+        .unwrap_or_else(|error| json!({ "success": false, "error": error.to_string() })))
+}
+
+/// Optimizes a healthy `matches.db`, or replaces a damaged one with an empty one.
+#[tauri::command]
+pub async fn match_db_repair(cache: State<'_, MatchCache>) -> Result<Value, ()> {
+    let reply = tauri::async_runtime::spawn_blocking(crate::match_db::repair)
+        .await
+        .unwrap_or_else(|error| json!({ "success": false, "error": error.to_string() }));
+    // A rebuilt database starts empty, so memory starts over too.
+    if reply.get("action").and_then(Value::as_str) == Some("rebuilt") {
+        cache.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+    Ok(reply)
+}
+
+/// Deletes every saved match and timeline, on disk and in memory.
+#[tauri::command]
+pub async fn match_db_clear(
+    cache: State<'_, MatchCache>,
+    timelines: State<'_, MatchTimelineCache>,
+) -> Result<Value, ()> {
+    cache.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    {
+        let mut guard = timelines.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.0.clear();
+        guard.1.clear();
+    }
+    Ok(tauri::async_runtime::spawn_blocking(crate::match_db::clear)
+        .await
+        .unwrap_or_else(|error| json!({ "success": false, "error": error.to_string() })))
 }
 
 #[cfg(test)]

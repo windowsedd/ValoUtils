@@ -10,6 +10,7 @@ import {
 	filterTemplateVariables,
 	findActiveTemplateRange,
 	insertTemplateVariable,
+	renderTemplatePreview,
 	type BotTemplateGroup,
 } from "./bot-command-autocomplete";
 
@@ -21,7 +22,7 @@ export const CHAT_MESSAGE_LIMIT = 350;
 export const singleLine = (value: string) => value.replace(/\r?\n/g, " ");
 
 const toolButton =
-	"flex shrink-0 items-center gap-1.5 rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-secondary) transition-colors hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]";
+	"flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-secondary) transition-colors hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]";
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement;
 
@@ -103,6 +104,21 @@ const MessageField = ({
 		},
 	};
 
+	const insertSplit = () => {
+		const position = inputRef.current?.selectionStart ?? value.length;
+		const end = inputRef.current?.selectionEnd ?? position;
+		const before = value.slice(0, position);
+		const after = value.slice(end);
+		const prefix = before.length > 0 && !/\s$/.test(before) ? " " : "";
+		const suffix = after.length > 0 && !/^\s/.test(after) ? " " : " ";
+		const inserted = `${prefix}||${suffix}`;
+		onChange(before + inserted + after);
+		const nextCaret = position + inserted.length;
+		setCaret(nextCaret);
+		setOpen(false);
+		focusAt(nextCaret);
+	};
+
 	const insertAiBlock = () => {
 		const position = inputRef.current?.selectionStart ?? value.length;
 		const end = inputRef.current?.selectionEnd ?? position;
@@ -127,6 +143,15 @@ const MessageField = ({
 				<LuBraces className="h-3 w-3" aria-hidden="true" />
 				{t("dummyBot.variablesButton")}
 			</button>
+			<button
+				type="button"
+				title={t("dummyBot.splitHint")}
+				className={toolButton}
+				onClick={insertSplit}
+			>
+				<span className="font-mono text-[10px] text-(--accent-selected)" aria-hidden="true">||</span>
+				{t("dummyBot.splitButton")}
+			</button>
 			<button type="button" title={t("ai.blockHelp")} className={toolButton} onClick={insertAiBlock}>
 				<LuSparkles className="h-3 w-3 text-(--accent-selected)" aria-hidden="true" />
 				{t("ai.block")}
@@ -147,11 +172,12 @@ const MessageField = ({
 					<div className="mt-2 flex gap-1.5">{tools}</div>
 				</>
 			) : (
-				<div className="flex min-w-0 gap-1.5">
+				// The input gets its own line; the tools sit under it.
+				<div className="flex min-w-0 flex-wrap gap-1.5">
 					<input
 						ref={inputRef as React.RefObject<HTMLInputElement>}
 						{...fieldProps}
-						className="min-w-0 flex-1 rounded-[6px] border border-(--border) bg-(--control) px-2 py-1.5 text-[12px] text-(--text-primary)"
+						className="w-full min-w-0 rounded-[6px] border border-(--border) bg-(--control) px-2 py-1.5 text-[12px] text-(--text-primary)"
 					/>
 					{tools}
 					{onExpand && (
@@ -210,6 +236,58 @@ const MessageField = ({
 	);
 };
 
+/** Live preview showing how known `{{variables}}` expand and how `||` / multiline vars split. */
+const MessagePreview = ({ value }: { value: string }) => {
+	const { t } = useTranslation();
+	const preview = useMemo(() => renderTemplatePreview(value, CHAT_MESSAGE_LIMIT), [value]);
+	const isSplit = preview.parts.length > 1;
+	if (!value.trim() || (!preview.hasVariables && !isSplit && !preview.overLimit)) return null;
+	return (
+		<div
+			data-message-preview=""
+			className={`mt-1.5 rounded-[6px] border px-2.5 py-1.5 text-[11px] leading-4 ${
+				preview.overLimit
+					? "border-(--signal-warn)/40 bg-(--signal-warn)/10 text-(--signal-warn)"
+					: "border-(--line) bg-(--surface) text-(--text-secondary)"
+			}`}
+		>
+			<div className="flex items-center justify-between gap-2">
+				<span className="text-[10px] font-medium uppercase tracking-wider text-(--text-muted)">
+					{isSplit
+						? t("dummyBot.messagePreviewSplit", { count: preview.parts.length })
+						: t("dummyBot.messagePreview")}
+				</span>
+				<span
+					className={`text-[10px] tabular-nums ${
+						preview.overLimit ? "font-medium text-(--signal-warn)" : "text-(--text-muted)"
+					}`}
+				>
+					{preview.length} / {CHAT_MESSAGE_LIMIT}
+					{preview.overLimit ? ` · ${t("dummyBot.messagePreviewOverLimit")}` : ""}
+				</span>
+			</div>
+			{isSplit ? (
+				<div className="mt-1 space-y-1">
+					{preview.parts.map((part, index) => (
+						<div key={index} className="flex items-baseline gap-1.5">
+							<span className="shrink-0 font-mono text-[10px] text-(--text-muted)">#{index + 1}</span>
+							<p
+								className={`min-w-0 flex-1 break-words text-[11px] ${
+									part.length > CHAT_MESSAGE_LIMIT ? "text-(--signal-warn)" : "text-(--text-primary)"
+								}`}
+							>
+								{part}
+							</p>
+						</div>
+					))}
+				</div>
+			) : (
+				<p className="mt-0.5 break-words text-[11px] text-(--text-primary)">{preview.text}</p>
+			)}
+		</div>
+	);
+};
+
 /** A full-window editor for long messages, closed with Done, Esc or the backdrop. */
 const ExpandedMessageEditor = ({ value, onChange, placeholder, onClose }: Props & { onClose: () => void }) => {
 	const { t } = useTranslation();
@@ -249,6 +327,7 @@ const ExpandedMessageEditor = ({ value, onChange, placeholder, onClose }: Props 
 				</header>
 				<div className="min-h-0 overflow-y-auto px-5 py-4">
 					<MessageField value={value} onChange={onChange} placeholder={placeholder} multiline autoFocus />
+					<MessagePreview value={value} />
 				</div>
 				<footer className="flex items-center justify-between gap-3 border-t border-(--line) px-5 py-3">
 					<span className={`text-[11px] tabular-nums ${over ? "text-(--signal-warn)" : "text-(--text-muted)"}`} data-message-length="">
@@ -276,6 +355,7 @@ export const BotCommandMessageEditor = ({ value, onChange, placeholder }: Props)
 	return (
 		<div className="col-span-2 min-w-0">
 			<MessageField value={value} onChange={onChange} placeholder={placeholder} onExpand={() => setExpanded(true)} />
+			<MessagePreview value={value} />
 			{/\{\{ai:/i.test(value) && (
 				<p className="mt-1 text-[10px] text-(--text-muted)">
 					{t("ai.blockHelp")}

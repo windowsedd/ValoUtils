@@ -8,13 +8,16 @@
 use crate::riot::client::RiotState;
 use crate::store::ConfigStore;
 use crate::{client_config, presence_proxy};
+use serde::Serialize;
 use serde_json::{json, Value};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use tokio::io::AsyncWriteExt;
 
 const INSTALLS_JSON: &str = r"C:\ProgramData\Riot Games\RiotClientInstalls.json";
 const FALLBACK_EXE: &str = r"C:\Riot Games\Riot Client\RiotClientServices.exe";
@@ -55,6 +58,8 @@ fn riot_client_exe() -> Result<PathBuf, String> {
 const RIOT_CLIENT_IMAGE: &str = "riotclientservices.exe";
 /// The game itself; the Riot Client alone doesn't mean anyone is playing.
 const VALORANT_IMAGE: &str = "valorant-win64-shipping.exe";
+/// The game's launcher stub, which runs before the shipping process appears.
+const VALORANT_LAUNCHER_IMAGE: &str = "valorant.exe";
 
 /// Every running process's image name, lowercased, from one `tasklist` call.
 fn running_images() -> String {
@@ -167,12 +172,25 @@ fn effective_target(args: &[String]) -> (String, String) {
 /// How long a launch is looked after; signing in can take a while.
 const LAUNCH_WATCH: Duration = Duration::from_secs(180);
 const LAUNCH_POLL: Duration = Duration::from_secs(3);
-/// After sign-in, how long the Riot Client gets to start the game by itself.
-const SELF_START_GRACE: Duration = Duration::from_secs(8);
+/// After sign-in, how long the Riot Client gets to start the game by itself
+/// before ValoUtils presses Play. The launcher stub counts as started, so a
+/// game that is on its way is never pressed again.
+const SELF_START_GRACE: Duration = Duration::from_secs(12);
+/// After pressing Play, how long until it is pressed once more.
+const PLAY_RETRY_AFTER: Duration = Duration::from_secs(25);
 
 /// Bumped by every new watch and by [`cancel_game_watch`]; a watch whose
 /// generation is no longer current stops without starting anything.
 static WATCH_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the game is on its way: its launcher stub (`VALORANT.exe`) or the
+/// game itself is running. Only processes count: the Riot Client can list a
+/// VALORANT session as soon as you sign in, before anything launches, and
+/// trusting that kept the fallback from ever pressing Play.
+async fn game_starting() -> bool {
+    let images = running_images_async().await;
+    image_listed(&images, VALORANT_IMAGE) || image_listed(&images, VALORANT_LAUNCHER_IMAGE)
+}
 
 /// Stops any pending [`watch_game_start`], so a game launch asked for earlier
 /// can't fire into a client that was since closed or opened on its own.
@@ -190,35 +208,46 @@ fn watch_game_start(app: AppHandle, product: String, patchline: String) {
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
         let mut signed_in_at: Option<Instant> = None;
+        let mut presses: Vec<Instant> = Vec::new();
+        log::info!("launch: waiting for the Riot Client to sign in and start {product}");
         while started.elapsed() < LAUNCH_WATCH {
             tokio::time::sleep(LAUNCH_POLL).await;
             if !current() {
                 log::info!("launch: dropped the pending {product} start");
                 return;
             }
-            if valorant_running_async().await {
-                log::info!("launch: {product} is running");
+            if game_starting().await {
+                log::info!(
+                    "launch: {product} started{}",
+                    if presses.is_empty() { " by the Riot Client" } else { " after ValoUtils pressed Play" }
+                );
                 return;
             }
             let riot = app.state::<RiotState>();
             let Some(signed_in) = signed_in_at else {
                 if crate::riot::client::get_tokens(&riot, true).await.is_ok() {
-                    log::info!("launch: Riot Client signed in; giving it a moment to start {product}");
+                    log::info!("launch: Riot Client signed in; giving it {} s to start {product}", SELF_START_GRACE.as_secs());
                     signed_in_at = Some(Instant::now());
                 }
                 continue;
             };
-            if signed_in.elapsed() < SELF_START_GRACE || !current() {
+            // Press Play after the grace period, and once more if the game
+            // still hasn't appeared well after that first press.
+            let due = match presses.last() {
+                None => signed_in.elapsed() >= SELF_START_GRACE,
+                Some(last) => presses.len() < 2 && last.elapsed() >= PLAY_RETRY_AFTER,
+            };
+            if !due || !current() {
                 continue;
             }
             let path = format!("/product-launcher/v1/products/{product}/patchlines/{patchline}");
             match crate::riot::client::send_internal_request(&riot, &path, reqwest::Method::POST, None).await {
-                Ok(_) => log::info!("launch: asked Riot Client to start {product} ({patchline})"),
+                Ok(_) => log::info!("launch: pressed Play for {product} ({patchline}), attempt {}", presses.len() + 1),
                 Err(error) => log::warn!("launch: Riot Client did not start {product} ({patchline}): {error}"),
             }
-            return;
+            presses.push(Instant::now());
         }
-        log::info!("launch: stopped waiting for {product} after {} s", LAUNCH_WATCH.as_secs());
+        log::warn!("launch: {product} did not start within {} s", LAUNCH_WATCH.as_secs());
     });
 }
 
@@ -312,12 +341,15 @@ pub async fn client_config_status() -> Result<Value, ()> {
     let riot_client_running = image_listed(&images, RIOT_CLIENT_IMAGE);
     // Only a signed-in client has a chat connection to lose, so the sign-in
     // check (cached tokens) runs last and only when the rest already match.
+    let running_pid = crate::riot::lockfile::read().ok().map(|lockfile| lockfile.pid);
+    let saved_relay_pid = presence_proxy::relay_client_pid();
     let relay_client_lost = presence_proxy::relay_client_lost(
         riot_client_running,
         presence.active_connections,
-        crate::riot::lockfile::read().ok().map(|lockfile| lockfile.pid),
-        presence_proxy::relay_client_pid(),
+        running_pid,
+        saved_relay_pid,
     ) && riot_client_signed_in().await;
+    log_relay_lost_transition(relay_client_lost, running_pid, &presence);
     Ok(json!({
         "success": true,
         "running": running,
@@ -337,6 +369,29 @@ pub async fn client_config_status() -> Result<Value, ()> {
         "certHost": presence.cert_host,
         "lastWarning": presence.last_warning,
     }))
+}
+
+fn log_relay_lost_transition(
+    lost: bool,
+    running_pid: Option<i64>,
+    presence: &presence_proxy::PresenceSnapshot,
+) {
+    static LAST_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let was_lost = LAST_LOST.swap(lost, std::sync::atomic::Ordering::AcqRel);
+    if lost && !was_lost {
+        log::warn!(
+            "Riot chat lost its connection to ValoUtils (clientPid={running_pid:?}, relayRunning={}, relayPort={:?}, upstreamReady={}, lastWarning={:?})",
+            presence.relay_running,
+            presence.relay_port,
+            presence.upstream_ready,
+            presence.last_warning
+        );
+    } else if !lost && was_lost {
+        log::info!(
+            "Riot chat relay state cleared (activeConnections={}, clientPid={running_pid:?})",
+            presence.active_connections
+        );
+    }
 }
 
 /// Whether the Riot Client is signed in. At its sign-in screen there is no
@@ -671,9 +726,470 @@ pub async fn client_config_stop() -> Result<Value, ()> {
     Ok(json!({ "success": true, "running": false, "relayRunning": false }))
 }
 
+const DIAG_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum DiagnosticStatus {
+    Ok,
+    Warn,
+    Fail,
+}
+
+impl DiagnosticStatus {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Ok => "OK",
+            Self::Warn => "WARN",
+            Self::Fail => "FAIL",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiagnosticCheck {
+    id: &'static str,
+    status: DiagnosticStatus,
+    detail: String,
+}
+
+enum TcpProbeOutcome {
+    Connected {
+        addr: SocketAddr,
+        elapsed_ms: u128,
+        stream: tokio::net::TcpStream,
+    },
+    Failed {
+        addr: SocketAddr,
+        error: String,
+    },
+    Skipped,
+}
+
+async fn probe_tcp(addr: Option<SocketAddr>) -> TcpProbeOutcome {
+    let Some(addr) = addr else {
+        return TcpProbeOutcome::Skipped;
+    };
+    let started = Instant::now();
+    match tokio::time::timeout(DIAG_TIMEOUT, tokio::net::TcpStream::connect(addr)).await {
+        Ok(Ok(stream)) => {
+            let _ = stream.set_nodelay(true);
+            TcpProbeOutcome::Connected {
+                addr,
+                elapsed_ms: started.elapsed().as_millis(),
+                stream,
+            }
+        }
+        Ok(Err(error)) => TcpProbeOutcome::Failed {
+            addr,
+            error: error.to_string(),
+        },
+        Err(_) => TcpProbeOutcome::Failed {
+            addr,
+            error: format!("timed out after {}s", DIAG_TIMEOUT.as_secs()),
+        },
+    }
+}
+
+async fn probe_tls(host: &str, stream: tokio::net::TcpStream) -> Result<u128, String> {
+    let connector = presence_proxy::build_tls_connector()?;
+    let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|error| format!("invalid host: {error}"))?;
+    let started = Instant::now();
+    let mut tls = tokio::time::timeout(DIAG_TIMEOUT, connector.connect(server_name, stream))
+        .await
+        .map_err(|_| format!("TLS handshake timed out after {}s", DIAG_TIMEOUT.as_secs()))?
+        .map_err(|error| error.to_string())?;
+    let elapsed_ms = started.elapsed().as_millis();
+    let _ = tls.shutdown().await;
+    Ok(elapsed_ms)
+}
+
+async fn diagnose_upstream(
+    target: Option<&presence_proxy::UpstreamTarget>,
+) -> (DiagnosticCheck, DiagnosticCheck) {
+    let Some(target) = target else {
+        return (
+            DiagnosticCheck {
+                id: "upstreamDns",
+                status: DiagnosticStatus::Warn,
+                detail: "No Riot chat host captured yet. Launch or sign in to the Riot Client through ValoUtils first.".into(),
+            },
+            DiagnosticCheck {
+                id: "upstreamReach",
+                status: DiagnosticStatus::Warn,
+                detail: "Skipped until a Riot chat host is captured from client-config.".into(),
+            },
+        );
+    };
+
+    let resolved = match tokio::time::timeout(
+        DIAG_TIMEOUT,
+        tokio::net::lookup_host((target.host.as_str(), target.port)),
+    )
+    .await
+    {
+        Ok(Ok(addrs)) => addrs.collect::<Vec<_>>(),
+        Ok(Err(error)) => {
+            return (
+                DiagnosticCheck {
+                    id: "upstreamDns",
+                    status: DiagnosticStatus::Fail,
+                    detail: format!("Could not resolve {}:{}: {error}", target.host, target.port),
+                },
+                DiagnosticCheck {
+                    id: "upstreamReach",
+                    status: DiagnosticStatus::Fail,
+                    detail: "Skipped because DNS resolution failed.".into(),
+                },
+            );
+        }
+        Err(_) => {
+            return (
+                DiagnosticCheck {
+                    id: "upstreamDns",
+                    status: DiagnosticStatus::Fail,
+                    detail: format!(
+                        "DNS lookup for {}:{} timed out after {}s.",
+                        target.host,
+                        target.port,
+                        DIAG_TIMEOUT.as_secs()
+                    ),
+                },
+                DiagnosticCheck {
+                    id: "upstreamReach",
+                    status: DiagnosticStatus::Fail,
+                    detail: "Skipped because DNS resolution timed out.".into(),
+                },
+            );
+        }
+    };
+
+    let mut ipv4 = Vec::new();
+    let mut ipv6 = Vec::new();
+    for addr in resolved {
+        if addr.is_ipv4() && !ipv4.contains(&addr) {
+            ipv4.push(addr);
+        } else if addr.is_ipv6() && !ipv6.contains(&addr) {
+            ipv6.push(addr);
+        }
+    }
+
+    if ipv4.is_empty() && ipv6.is_empty() {
+        return (
+            DiagnosticCheck {
+                id: "upstreamDns",
+                status: DiagnosticStatus::Fail,
+                detail: format!("{}:{} resolved to no addresses.", target.host, target.port),
+            },
+            DiagnosticCheck {
+                id: "upstreamReach",
+                status: DiagnosticStatus::Fail,
+                detail: "Skipped because no addresses were returned.".into(),
+            },
+        );
+    }
+
+    let dns_check = if let Some(first_v4) = ipv4.first() {
+        let v6_note = match ipv6.first() {
+            Some(first_v6) => format!(", {} IPv6 ({})", ipv6.len(), first_v6.ip()),
+            None => String::new(),
+        };
+        DiagnosticCheck {
+            id: "upstreamDns",
+            status: DiagnosticStatus::Ok,
+            detail: format!(
+                "{}:{} -> {} IPv4 ({}){v6_note}",
+                target.host,
+                target.port,
+                ipv4.len(),
+                first_v4.ip()
+            ),
+        }
+    } else {
+        let first_v6 = ipv6[0].ip();
+        DiagnosticCheck {
+            id: "upstreamDns",
+            status: DiagnosticStatus::Warn,
+            detail: format!(
+                "{}:{} resolved only to IPv6 ({first_v6}); no IPv4 A record returned.",
+                target.host, target.port
+            ),
+        }
+    };
+
+    let (v4_probe, v6_probe) = tokio::join!(
+        probe_tcp(ipv4.first().copied()),
+        probe_tcp(ipv6.first().copied())
+    );
+
+    let mut parts = Vec::new();
+    let mut tls_candidate: Option<tokio::net::TcpStream> = None;
+    let mut v4_failed = false;
+
+    match v4_probe {
+        TcpProbeOutcome::Connected {
+            addr,
+            elapsed_ms,
+            stream,
+        } => {
+            parts.push(format!("IPv4 {} OK ({elapsed_ms}ms)", addr.ip()));
+            tls_candidate = Some(stream);
+        }
+        TcpProbeOutcome::Failed { addr, error } => {
+            v4_failed = true;
+            parts.push(format!("IPv4 {} failed ({error})", addr.ip()));
+        }
+        TcpProbeOutcome::Skipped => {}
+    }
+
+    match v6_probe {
+        TcpProbeOutcome::Connected {
+            addr,
+            elapsed_ms,
+            mut stream,
+        } => {
+            parts.push(format!("IPv6 {} OK ({elapsed_ms}ms)", addr.ip()));
+            if tls_candidate.is_none() {
+                tls_candidate = Some(stream);
+            } else {
+                let _ = stream.shutdown().await;
+            }
+        }
+        TcpProbeOutcome::Failed { addr, error } => {
+            if tls_candidate.is_some() {
+                parts.push(format!(
+                    "IPv6 {} failed ({error}; bypassed by IPv4-first)",
+                    addr.ip()
+                ));
+            } else {
+                parts.push(format!("IPv6 {} failed ({error})", addr.ip()));
+            }
+        }
+        TcpProbeOutcome::Skipped => {}
+    }
+
+    let reach_check = match tls_candidate {
+        Some(stream) => match probe_tls(&target.host, stream).await {
+            Ok(tls_ms) => {
+                parts.push(format!("TLS OK ({tls_ms}ms)"));
+                let status = if v4_failed {
+                    DiagnosticStatus::Warn
+                } else {
+                    DiagnosticStatus::Ok
+                };
+                DiagnosticCheck {
+                    id: "upstreamReach",
+                    status,
+                    detail: parts.join("; "),
+                }
+            }
+            Err(error) => {
+                parts.push(format!("TLS failed ({error})"));
+                DiagnosticCheck {
+                    id: "upstreamReach",
+                    status: DiagnosticStatus::Fail,
+                    detail: parts.join("; "),
+                }
+            }
+        },
+        None => DiagnosticCheck {
+            id: "upstreamReach",
+            status: DiagnosticStatus::Fail,
+            detail: parts.join("; "),
+        },
+    };
+
+    (dns_check, reach_check)
+}
+
+fn format_diagnostic_report(
+    version: &str,
+    checks: &[DiagnosticCheck],
+    last_warning: Option<&str>,
+) -> String {
+    let mut lines = Vec::with_capacity(checks.len() + 3);
+    lines.push(format!("ValoUtils v{version} — Relay Diagnostics"));
+    for check in checks {
+        lines.push(format!("[{}] {}: {}", check.status.tag(), check.id, check.detail));
+    }
+    if let Some(warning) = last_warning.filter(|value| !value.trim().is_empty()) {
+        lines.push(format!("Last warning: {warning}"));
+    }
+    lines.join("\n")
+}
+
+/// Runs live local + upstream diagnostics for the Riot XMPP relay without
+/// exposing tokens, lockfile passwords, PUUIDs, or chat content.
+#[tauri::command]
+pub async fn relay_diagnose(app: AppHandle) -> Result<Value, ()> {
+    let config_port = client_config::port();
+    let config_check = if !client_config::is_running() {
+        DiagnosticCheck {
+            id: "configServer",
+            status: DiagnosticStatus::Fail,
+            detail: format!("Not running on http://127.0.0.1:{config_port}."),
+        }
+    } else {
+        match client_config::verify_ready(config_port).await {
+            Ok(()) => DiagnosticCheck {
+                id: "configServer",
+                status: DiagnosticStatus::Ok,
+                detail: format!("Listening and responding on http://127.0.0.1:{config_port}."),
+            },
+            Err(error) => DiagnosticCheck {
+                id: "configServer",
+                status: DiagnosticStatus::Fail,
+                detail: format!("Health check failed on port {config_port}: {error}"),
+            },
+        }
+    };
+
+    let presence = presence_proxy::controller().snapshot();
+    let loopback_check = tokio::time::timeout(
+        DIAG_TIMEOUT,
+        presence_proxy::verify_loopback_hostname(presence.cert_host),
+    )
+    .await;
+    let relay_check = if !presence.relay_running {
+        DiagnosticCheck {
+            id: "relayServer",
+            status: DiagnosticStatus::Fail,
+            detail: format!(
+                "XMPP relay is not running (cert: {}, host: {}).",
+                presence.cert_id, presence.cert_host
+            ),
+        }
+    } else {
+        let port = presence.relay_port.unwrap_or(0);
+        match loopback_check {
+            Ok(Ok(())) => DiagnosticCheck {
+                id: "relayServer",
+                status: DiagnosticStatus::Ok,
+                detail: format!(
+                    "Listening on 127.0.0.1:{port} ({} active, cert: {} / {} -> 127.0.0.1).",
+                    presence.active_connections, presence.cert_id, presence.cert_host
+                ),
+            },
+            Ok(Err(error)) => DiagnosticCheck {
+                id: "relayServer",
+                status: DiagnosticStatus::Fail,
+                detail: format!("Listening on 127.0.0.1:{port}, but loopback DNS failed: {error}"),
+            },
+            Err(_) => DiagnosticCheck {
+                id: "relayServer",
+                status: DiagnosticStatus::Fail,
+                detail: format!(
+                    "Listening on 127.0.0.1:{port}, but DNS check for {} timed out.",
+                    presence.cert_host
+                ),
+            },
+        }
+    };
+
+    let images = running_images_async().await;
+    let riot_running = image_listed(&images, RIOT_CLIENT_IMAGE);
+    let val_running = image_listed(&images, VALORANT_IMAGE);
+    let running_pid = crate::riot::lockfile::read().ok().map(|lockfile| lockfile.pid);
+    let saved_relay_pid = presence_proxy::relay_client_pid();
+    let signed_in = if riot_running {
+        riot_client_signed_in().await
+    } else {
+        false
+    };
+    let relay_lost = presence_proxy::relay_client_lost(
+        riot_running,
+        presence.active_connections,
+        running_pid,
+        saved_relay_pid,
+    ) && signed_in;
+
+    let val_note = if val_running { ", VALORANT running" } else { "" };
+    let pid_note = running_pid.map_or_else(|| "no lockfile".to_string(), |pid| format!("PID {pid}"));
+    let client_check = if !riot_running {
+        DiagnosticCheck {
+            id: "riotClient",
+            status: DiagnosticStatus::Warn,
+            detail: "Riot Client is not running. Launch it through ValoUtils to attach the relay.".into(),
+        }
+    } else if presence.active_connections > 0 {
+        DiagnosticCheck {
+            id: "riotClient",
+            status: DiagnosticStatus::Ok,
+            detail: format!(
+                "Running ({pid_note}{val_note}), connected through relay ({} active).",
+                presence.active_connections
+            ),
+        }
+    } else if relay_lost {
+        DiagnosticCheck {
+            id: "riotClient",
+            status: DiagnosticStatus::Fail,
+            detail: format!(
+                "Running ({pid_note}{val_note}) and signed in, but Riot chat lost its relay connection (0 active)."
+            ),
+        }
+    } else if !signed_in {
+        DiagnosticCheck {
+            id: "riotClient",
+            status: DiagnosticStatus::Warn,
+            detail: format!("Running ({pid_note}{val_note}), waiting for Riot Client sign-in."),
+        }
+    } else {
+        DiagnosticCheck {
+            id: "riotClient",
+            status: DiagnosticStatus::Warn,
+            detail: format!(
+                "Running ({pid_note}{val_note}) and signed in, but not paired with the relay. Restart the Riot Client through ValoUtils."
+            ),
+        }
+    };
+
+    let upstream = presence_proxy::controller().upstream();
+    let (dns_check, reach_check) = diagnose_upstream(upstream.as_ref()).await;
+
+    let checks = vec![
+        config_check,
+        relay_check,
+        client_check,
+        dns_check,
+        reach_check,
+    ];
+    let version = app.package_info().version.to_string();
+    let report = format_diagnostic_report(&version, &checks, presence.last_warning.as_deref());
+
+    let summary = checks
+        .iter()
+        .map(|check| format!("{}={}", check.id, check.status.tag()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    log::info!("Relay diagnostics: {summary}");
+    for check in &checks {
+        if check.status == DiagnosticStatus::Fail {
+            log::warn!("Relay diagnostic fail [{}]: {}", check.id, check.detail);
+        }
+    }
+
+    Ok(json!({
+        "success": true,
+        "checks": checks,
+        "lastWarning": presence.last_warning,
+        "report": report,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_launcher_stub_counts_as_the_game_starting() {
+        assert!(image_listed("\"valorant.exe\",\"123\"", VALORANT_LAUNCHER_IMAGE));
+        assert!(image_listed("\"valorant-win64-shipping.exe\",\"1\"", VALORANT_IMAGE));
+        assert!(!image_listed("\"riotclientservices.exe\",\"1\"", VALORANT_LAUNCHER_IMAGE));
+        assert!(!image_listed("\"valorant-win64-shipping.exe\",\"1\"", VALORANT_LAUNCHER_IMAGE));
+    }
 
     #[tokio::test]
     async fn launch_lock_serializes_requests() {
@@ -779,5 +1295,35 @@ mod tests {
             client_only_args("http://127.0.0.1:8000", &extra),
             ["--client-config-url=http://127.0.0.1:8000", "--x"]
         );
+    }
+
+    #[test]
+    fn diagnostic_report_formats_statuses_and_last_warning() {
+        let checks = vec![
+            DiagnosticCheck {
+                id: "configServer",
+                status: DiagnosticStatus::Ok,
+                detail: "Listening on http://127.0.0.1:8000.".into(),
+            },
+            DiagnosticCheck {
+                id: "upstreamReach",
+                status: DiagnosticStatus::Fail,
+                detail: "IPv4 failed (os error 10060)".into(),
+            },
+        ];
+        let report = format_diagnostic_report("1.2.3", &checks, Some("Riot chat connection failed"));
+        assert!(report.contains("ValoUtils v1.2.3 — Relay Diagnostics"));
+        assert!(report.contains("[OK] configServer: Listening on http://127.0.0.1:8000."));
+        assert!(report.contains("[FAIL] upstreamReach: IPv4 failed (os error 10060)"));
+        assert!(report.contains("Last warning: Riot chat connection failed"));
+    }
+
+    #[tokio::test]
+    async fn diagnose_upstream_warns_when_no_target_is_captured() {
+        let (dns, reach) = diagnose_upstream(None).await;
+        assert_eq!(dns.id, "upstreamDns");
+        assert_eq!(dns.status, DiagnosticStatus::Warn);
+        assert_eq!(reach.id, "upstreamReach");
+        assert_eq!(reach.status, DiagnosticStatus::Warn);
     }
 }

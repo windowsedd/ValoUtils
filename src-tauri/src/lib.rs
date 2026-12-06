@@ -6,6 +6,7 @@ mod api_docs;
 mod aptabase;
 mod chat_certs;
 mod match_chat_history;
+mod match_db;
 mod mcp;
 mod mcp_format;
 mod client_config;
@@ -71,6 +72,10 @@ pub fn run() {
             // single rotating file in the app's log directory: without it, a
             // report of "it stopped loading" arrives with nothing behind it,
             // and a throttle is exactly the failure a user cannot describe.
+            // latest.log is this run; the previous one becomes <date>_<time>.log.
+            if let Ok(dir) = app.path().app_log_dir() {
+                commands::logs::archive_previous_logs(&dir);
+            }
             let logger = tauri_plugin_log::Builder::default()
                 // Dependencies only speak up when something is wrong. Left at
                 // the app's own level, reqwest and hyper alone out-log the app
@@ -280,6 +285,10 @@ pub fn run() {
             commands::app::debug_save_json,
             commands::logs::logs_read,
             commands::logs::logs_open,
+            commands::matches::match_db_status,
+            commands::matches::match_db_check,
+            commands::matches::match_db_repair,
+            commands::matches::match_db_clear,
             commands::logs::logs_clear,
             commands::app::analytics_track,
             commands::app::update_check,
@@ -337,6 +346,7 @@ pub fn run() {
             commands::riot_launch::client_config_status,
             commands::riot_launch::client_config_start,
             commands::riot_launch::client_config_stop,
+            commands::riot_launch::relay_diagnose,
             commands::presence::presence_status_get,
             commands::presence::presence_status_set,
             commands::presence::presence_cert_import,

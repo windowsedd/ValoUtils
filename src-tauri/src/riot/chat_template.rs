@@ -68,6 +68,10 @@ pub fn plan_template(message: &str) -> TemplatePlan {
             match item.data_level.as_str() {
                 "recent" => plan.needs_recent = true,
                 "content" => plan.needs_content = true,
+                "full" => {
+                    plan.needs_recent = true;
+                    plan.needs_content = true;
+                }
                 _ => {}
             }
         }
@@ -131,8 +135,14 @@ mod tests {
     #[test]
     fn catalog_contains_all_approved_variables() {
         let ids: Vec<_> = catalog().iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(ids.len(), 35);
+        assert_eq!(ids.len(), 44);
         assert!(ids.contains(&"enemy_team_kda"));
+        assert!(ids.contains(&"enemy_team_roster"));
+        assert!(ids.contains(&"enemy_top_player"));
+        assert!(ids.contains(&"enemy_sweaty"));
+        assert!(ids.contains(&"lobby_sweaty"));
+        assert!(ids.contains(&"enemy_parties"));
+        assert!(ids.contains(&"ally_team_roster"));
         assert!(ids.contains(&"roster_count"));
         assert!(ids.contains(&"server"));
         assert!(ids.contains(&"server_name"));

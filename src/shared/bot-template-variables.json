@@ -8,6 +8,11 @@
 	{ "id": "enemy_team_count", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_team_count", "example": "5", "dataLevel": "roster" },
 	{ "id": "enemy_team_names", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_team_names", "example": "A#NA, B#EU", "dataLevel": "roster" },
 	{ "id": "enemy_team_agents", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_team_agents", "example": "Sage, Jett", "dataLevel": "content" },
+	{ "id": "enemy_team_peak_rank", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_team_peak_rank", "example": "Immortal 1", "dataLevel": "roster" },
+	{ "id": "enemy_top_player", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_top_player", "example": "Jett (Platinum 2, K/D 1.32, ACS 254, WR 58%)", "dataLevel": "full" },
+	{ "id": "enemy_sweaty", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_sweaty", "example": "Jett [pk Immo 1] (K/D 1.45, ACS 272), Reyna [Lv24] (K/D 1.52, ACS 281)", "dataLevel": "full" },
+	{ "id": "enemy_parties", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_parties", "example": "Duo: Jett, Omen", "dataLevel": "content" },
+	{ "id": "enemy_team_roster", "group": "enemy", "descriptionKey": "dummyBot.variable.enemy_team_roster", "example": "[!] Jett: Plat 2 45RR (pk Immo 1), K/D 1.45 ACS 272 WR 67%\nOmen: Plat 1 12RR, K/D 1.08 ACS 201 WR 50%", "dataLevel": "full" },
 	{ "id": "ally_team_kd", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_kd", "example": "1.12", "dataLevel": "recent" },
 	{ "id": "ally_team_kda", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_kda", "example": "15.8/14.1/5.6", "dataLevel": "recent" },
 	{ "id": "ally_team_acs", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_acs", "example": "221", "dataLevel": "recent" },
@@ -17,6 +22,9 @@
 	{ "id": "ally_team_count", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_count", "example": "5", "dataLevel": "roster" },
 	{ "id": "ally_team_names", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_names", "example": "Me#TW, Duo#TW", "dataLevel": "roster" },
 	{ "id": "ally_team_agents", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_agents", "example": "Omen, Sova", "dataLevel": "content" },
+	{ "id": "ally_team_peak_rank", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_peak_rank", "example": "Ascendant 2", "dataLevel": "roster" },
+	{ "id": "ally_parties", "group": "ally", "descriptionKey": "dummyBot.variable.ally_parties", "example": "Duo: Clove, Sova", "dataLevel": "content" },
+	{ "id": "ally_team_roster", "group": "ally", "descriptionKey": "dummyBot.variable.ally_team_roster", "example": "Clove (You): Dia 1 62RR, K/D 1.18 ACS 226 WR 60%\nSova: Gold 3 34RR, K/D 1.05 ACS 198 WR 52%", "dataLevel": "full" },
 	{ "id": "my_name", "group": "me", "descriptionKey": "dummyBot.variable.my_name", "example": "Player#TAG", "dataLevel": "roster" },
 	{ "id": "my_agent", "group": "me", "descriptionKey": "dummyBot.variable.my_agent", "example": "Sage", "dataLevel": "content" },
 	{ "id": "my_rank", "group": "me", "descriptionKey": "dummyBot.variable.my_rank", "example": "Diamond 1", "dataLevel": "roster" },
@@ -33,5 +41,6 @@
 	{ "id": "phase", "group": "match", "descriptionKey": "dummyBot.variable.phase", "example": "Agent Select", "dataLevel": "roster" },
 	{ "id": "server", "group": "match", "descriptionKey": "dummyBot.variable.server", "example": "ap-gp-hongkong-1", "dataLevel": "roster" },
 	{ "id": "server_name", "group": "match", "descriptionKey": "dummyBot.variable.server_name", "example": "Hong Kong", "dataLevel": "roster" },
-	{ "id": "roster_count", "group": "match", "descriptionKey": "dummyBot.variable.roster_count", "example": "10", "dataLevel": "roster" }
+	{ "id": "roster_count", "group": "match", "descriptionKey": "dummyBot.variable.roster_count", "example": "10", "dataLevel": "roster" },
+	{ "id": "lobby_sweaty", "group": "match", "descriptionKey": "dummyBot.variable.lobby_sweaty", "example": "[Enemy] Jett [pk Immo 1] (K/D 1.45, ACS 272), [Ally] Clove (K/D 1.38, ACS 258)", "dataLevel": "full" }
 ]

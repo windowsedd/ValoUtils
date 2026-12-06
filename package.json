@@ -15,6 +15,7 @@
 		"version": "bun scripts/release-version.ts",
 		"version:check": "bun scripts/release-version.ts --check",
 		"banner": "bun scripts/generate-banner.ts",
+		"readme:images": "bun scripts/readme-images.ts",
 		"lint": "oxlint src --fix",
 		"fmt": "oxfmt \"**/*.ts\"",
 		"preview": "vite preview"
@@ -25,7 +26,6 @@
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",
 		"framer-motion": "^14.0.0",
-		"goey-toast": "^0.5.0",
 		"i18next": "^26.3.6",
 		"imurmurhash": "0.1.4",
 		"minimatch": "^10.2.6",
@@ -36,6 +36,7 @@
 		"react-dom": "^19.2.8",
 		"react-i18next": "^17.0.11",
 		"react-icons": "^5.7.0",
+		"sonner": "2.0.8",
 		"swagger-ui-react": "^5.32.12",
 		"swr": "^2.5.0",
 		"tailwind-merge": "^3.6.0",

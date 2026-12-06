@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FaCheck, FaCopy, FaMobileScreen, FaQrcode, FaRotate } from "react-icons/fa6";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { reportIpcError } from "@/util/ipc";
 import { SectionCard } from "@/components/section-card";
 import { Switch } from "@/components/ui/switch";
@@ -91,7 +91,7 @@ export const RemoteSettings = () => {
 	};
 
 	return (
-		<SectionCard id="settings-remote" title={t("remote.section")} accent="#34d399">
+		<SectionCard id="settings-remote" title={t("remote.section")}>
 			<div className="flex flex-col px-1">
 				<div className="flex items-center justify-between gap-4 py-2.5 border-b border-(--line)">
 					<div className="flex items-start gap-3 min-w-0">

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuPower, LuRotateCw } from "react-icons/lu";

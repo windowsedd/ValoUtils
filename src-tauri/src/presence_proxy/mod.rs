@@ -5,6 +5,8 @@ mod relay;
 mod xml;
 
 pub use local_ca::import_pfx;
+pub(crate) use local_ca::verify_loopback_hostname;
+pub(crate) use relay::build_connector as build_tls_connector;
 pub use relay::{start, stop};
 
 use crate::chat_certs::ChatCertIdentity;
@@ -290,34 +292,52 @@ pub fn subscribe_outbound() -> broadcast::Receiver<String> {
 
 /// Inject a groupchat stanza through the game client's XMPP so it shows up
 /// in-game as a normal party/team/all line, not only in a ValoUtils session.
-/// The game's last reported `sessionLoopState`, read off its own presence.
+/// The game's last reported match presence, read off its own XMPP `<presence>`.
 ///
 /// Only meaningful while the relay is carrying that presence, so it is cleared
 /// whenever the relay stops: a stale `MENUS` left over from a dead relay would
 /// tell the lifecycle tracker a live match had ended.
-fn presence_match_state_slot() -> &'static Mutex<crate::riot::chat_lifecycle::PresenceMatchState> {
-    static STATE: OnceLock<Mutex<crate::riot::chat_lifecycle::PresenceMatchState>> =
-        OnceLock::new();
-    STATE.get_or_init(Mutex::default)
+fn presence_match_state_tx(
+) -> &'static tokio::sync::watch::Sender<crate::riot::chat_lifecycle::PresenceMatchState> {
+    static STATE: OnceLock<
+        tokio::sync::watch::Sender<crate::riot::chat_lifecycle::PresenceMatchState>,
+    > = OnceLock::new();
+    STATE.get_or_init(|| {
+        let (tx, _rx) = tokio::sync::watch::channel(Default::default());
+        tx
+    })
 }
 
 pub fn record_presence_match_state(state: crate::riot::chat_lifecycle::PresenceMatchState) {
-    if let Ok(mut slot) = presence_match_state_slot().lock() {
-        *slot = state;
-    }
+    presence_match_state_tx().send_if_modified(|current| {
+        if *current == state {
+            false
+        } else {
+            *current = state;
+            true
+        }
+    });
 }
 
 pub fn clear_presence_match_state() {
-    if let Ok(mut slot) = presence_match_state_slot().lock() {
-        *slot = Default::default();
-    }
+    presence_match_state_tx().send_if_modified(|current| {
+        let empty = crate::riot::chat_lifecycle::PresenceMatchState::default();
+        if *current == empty {
+            false
+        } else {
+            *current = empty;
+            true
+        }
+    });
 }
 
 pub fn presence_match_state() -> crate::riot::chat_lifecycle::PresenceMatchState {
-    presence_match_state_slot()
-        .lock()
-        .map(|slot| slot.clone())
-        .unwrap_or_default()
+    presence_match_state_tx().borrow().clone()
+}
+
+pub fn subscribe_presence_match_state(
+) -> tokio::sync::watch::Receiver<crate::riot::chat_lifecycle::PresenceMatchState> {
+    presence_match_state_tx().subscribe()
 }
 
 const LIVE_CHAT_MAX: usize = 200;
@@ -529,6 +549,15 @@ pub fn app_handle() -> Option<&'static AppHandle> {
 /// ValoUtils restarts the saved target is all the relay has to forward a
 /// reconnecting client to.
 pub fn remember_upstream(target: UpstreamTarget) {
+    let changed = controller().upstream().as_ref() != Some(&target);
+    if changed {
+        log::info!(
+            "XMPP relay upstream set to {}:{} (affinity: {})",
+            target.host,
+            target.port,
+            target.affinity.as_deref().unwrap_or("none")
+        );
+    }
     if let Some(app) = app_handle() {
         use tauri::Manager;
         let saved = upstream_json(&target);
@@ -552,6 +581,7 @@ pub fn remember_relay_client() {
         use tauri::Manager;
         let config = app.state::<crate::store::ConfigStore>();
         if config.get("relayClientPid").and_then(|v| v.as_i64()) != Some(lockfile.pid) {
+            log::info!("XMPP relay recorded Riot Client pid {}", lockfile.pid);
             config.set("relayClientPid", serde_json::json!(lockfile.pid));
         }
     }

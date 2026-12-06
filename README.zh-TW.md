@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="ValoUtils" width="100%">
+  <img src="assets/readme/hero.webp" alt="ValoUtils：選角階段的即時對戰頁面" width="100%">
 </p>
 
 <p align="center">
@@ -13,137 +13,201 @@
   <a href="README.md">English</a> · <strong>繁體中文</strong>
 </p>
 
-ValoUtils 是一款非官方的 Windows 版 VALORANT 桌面工具。它能管理完整的遊戲設定檔，並將帳號、對戰、即時戰局、社交、商店、戰鬥通行證與收藏資訊整合在同一個應用程式中。ValoUtils 直接使用電腦上已登入的 Riot Client 工作階段，不需要另外建立 ValoUtils 帳號或再次登入。
+ValoUtils 是一款非官方的 Windows 版 VALORANT 輔助程式。它會顯示你的隊友與對手、保存對戰紀錄與聊天內容、在遊戲聊天中執行機器人指令，還能把遊戲設定存成設定檔，隨時還原或分享。
+
+它直接使用電腦上已登入的 Riot Client，不需要 ValoUtils 帳號，也絕不會要求你的 Riot 密碼。
+
+**[下載最新版本 →](https://github.com/windowsedd/ValoUtils/releases/latest)**
+
+> 截圖中的玩家與資料皆為虛構。
 
 ## 功能
 
-### 設定檔
-
-- 將目前的 VALORANT 設定儲存為具名設定檔，之後可隨時還原。
-- 不套用設定也能重新命名、複製、刪除及檢視設定檔。
-- 檢視解碼後的一般、控制、準星、音效與影像設定，並可預覽準星及比較設定檔差異。
-- 透過有效期限為 90 天的 10 字元代碼分享設定檔，或匯入其他玩家提供的代碼。
-
-### 戰績與對戰紀錄
-
-- 查看目前與歷史最高競技牌位、積分進度及近期競技更新。
-- 瀏覽包含地圖、特務圖片、比分摘要與可展開計分板的對戰紀錄。
-- 檢視 ACS、ADR、K/D/A、爆頭率及首殺等個別玩家數據。
-- 從對戰結果開啟玩家資料，查看牌位摘要及近期表現。
-
 ### 即時對戰
 
-- 自動更新目前的隊伍、選角階段或進行中的對戰。
-- 查看雙方陣容、組隊關係、已選特務、競技牌位、過往賽季牌位與近期狀態。
-- 遇到短暫的 API 異常或速率限制時，保留最近一次可用的戰局資料。
+<img src="assets/readme/live.webp" alt="選角階段的即時對戰" width="100%">
 
-### 好友與聊天
+- 隊伍、選角與對戰中每位玩家的牌位、積分、最高牌位、等級、近期 K/D、勝率、ACS 與連勝或連敗。
+- 自動偵測並標色組隊玩家，最近 10 場對戰遇過的玩家也會標示出來。
+- 選角時可看到誰秒選、誰還在選，以及剩餘時間；**鎖定順序**分頁會列出每次鎖定與花費的時間。
+- 點開任一玩家可查看各賽季牌位、造型與近期對戰，每場對戰都能展開完整計分板。
 
-- 瀏覽 Riot 好友，查看即時上線狀態、佇列、地圖、比分、隊伍人數與最後上線時間。
-- 開啟好友資料，查看牌位及近期對戰資訊。
-- 在應用程式內收發私人訊息、接收即時狀態更新，並翻譯聊天內容。
-- VALORANT 執行期間，可透過聊天指令系統使用支援的隊伍、團隊及全體聊天操作。
+### 對戰紀錄
 
-### 商店、戰鬥通行證與收藏
+<img src="assets/readme/matches.webp" alt="展開計分板的對戰紀錄" width="100%">
 
-- 查看每日優惠、精選組合包、配件、夜市商品及貨幣餘額。
-- 追蹤目前戰鬥通行證的經驗值、等級進度及付費版本擁有狀態。
-- 以搜尋及分類篩選瀏覽已擁有的武器造型與配件。
+- 完整的對戰紀錄，每頁 20 場，可依日期、K/D、擊殺、ACS 或勝負排序。
+- 每場對戰都有完整計分板：你的數據、命中部位、依隊伍分組並標示組隊的所有玩家、對槍紀錄，以及在地圖上逐回合重播的擊殺時間軸。
+- 可選用 AI 分析對戰（只會送出匿名數據，絕不包含玩家名稱）。
+- 已結束的對戰會保存 60 天，下次開啟不必重新下載。
 
-### 工具與便利功能
+### 聊天與好友
 
-- 透過 `GameName#Tag` 或 PUUID 查找玩家，檢視其牌位與近期對戰，並瀏覽自己的收藏。
-- 開發或排查整合問題時，可使用內建的 Riot API 參考文件。
-- 介面支援英文、韓文與繁體中文。
-- 啟用自動更新時，會在啟動時及每小時檢查更新，並以 minisign 驗證更新檔。
+<img src="assets/readme/chat.webp" alt="與好友聊天" width="100%">
 
-### 連結（`valoutils://`）
+- 隊伍、隊伍內、全體聊天與私訊集中在同一處，支援翻譯，並可直接邀請或查看玩家資料。
+- 可保存對戰聊天（預設關閉），之後在**紀錄**中搭配該場計分板回顧。
+- 好友清單會顯示即時狀態、地圖與比分。為好友加上星號後，對方的對戰開始或結束時會通知你，也可選擇在結束後私訊或邀請對方。
+- 可在同一網路或透過 Tailscale 用手機聊天（預設關閉）。
 
-安裝程式會註冊 `valoutils://` 連結；開啟連結時會啟動 ValoUtils（或切換到已在執行的視窗），並直接顯示對應頁面。
+### 遊戲內機器人
 
-| 連結 | 開啟 | 從哪裡複製 |
-| --- | --- | --- |
-| `valoutils://crosshair?code=<代碼>&name=<名稱>` | 工具 → 準星產生器，顯示該準星並可複製代碼 | 準星產生器中的「複製連結」 |
-| `valoutils://player?riotId=<Name%23Tag>` 或 `?puuid=<puuid>` | 工具 → 玩家查詢，並自動搜尋該玩家 | 查詢到的玩家上的「複製玩家連結」 |
-| `valoutils://match?id=<對戰 ID>` | 在目前頁面上開啟該場對戰的完整計分板 | 聊天 → 紀錄中已儲存對戰計分板的「複製對戰連結」 |
+<img src="assets/readme/bot.webp" alt="設有自訂指令的遊戲內機器人頁面" width="100%">
 
-連結中的代碼、Riot ID 與名稱需經過 URL 編碼（例如 `#` 寫成 `%23`）。只有安裝了 ValoUtils 的人才能開啟這些連結。部分應用程式（例如 Discord）可能不會讓連結可點擊；可將連結貼到瀏覽器網址列或 Windows「執行」視窗（Win + R）開啟。玩家與對戰連結需要已登入的 Riot Client，與對應頁面相同。
+- 在遊戲聊天輸入 `/who`、`/rr`、`/last`、`/met` 或 `/help`，ValoUtils 會以「ValoUtils Bot」好友的身分私下回覆你。
+- 自訂指令（或加入 `.me` 這類預設指令來查看自己的即時數據），以及在選角、對戰開始與結束時自動送出的訊息；可使用即時變數（`{{my_rank}}`、`{{enemy_team_kd}}` 等）與 AI 產生的文字。
+- `/rage <玩家>` 會替你冷靜地回應情緒失控的隊友或對手。
+- 隊伍工具：建立或加入隊伍代碼、離開隊伍、退出選角。
 
-## 系統需求與隱私
+### 設定、更新與其他
 
-- x64 架構的 Windows 10 或 Windows 11。
-- **Riot Client 必須保持執行。** ValoUtils 會讀取本機 Riot Client 的 lockfile，並以目前登入的帳號驗證請求。
-- **還原設定檔前必須關閉 VALORANT。** Riot Client 會在下次啟動遊戲時套用還原後的設定。
+<p>
+  <img src="assets/readme/settings.webp" alt="設定" width="49%">
+  <img src="assets/readme/about.webp" alt="含更新開關的關於頁面" width="49%">
+</p>
 
-ValoUtils 不會要求 Riot 密碼，也不會建立雲端帳號。設定檔與應用程式設定皆儲存在電腦的 `%APPDATA%\ValoUtils`。應用程式會與 Riot 本機客戶端及私人遊戲服務通訊、取得公開遊戲素材，並將匿名使用事件傳送至 Aptabase。只有在使用者明確建立分享代碼時，設定檔資料才會上傳至 pastes.dev。使用者要求翻譯聊天內容時，所選文字會傳送至設定的 Google Translate 或 DeepL 服務。
+- **設定檔：**儲存完整的 VALORANT 設定、比較並還原，也能用 10 字元代碼分享（有效 90 天）。準星代碼與 AI 準星產生器在「工具」中。
+- **戰績、商店、戰令與 Bloomline：**各賽季牌位、每日商店與夜市、戰令進度、特務成長。
+- **AI 代理程式（MCP）：**讓 Claude、Cursor 等 AI 工具透過本機、受權杖保護的伺服器讀取你的數據與對戰（預設關閉）。
+- **系統匣、開機啟動與螢幕：**關閉視窗後在系統匣繼續執行、登入 Windows 時自動開啟、選擇開啟的螢幕。
+- **更新：**經簽章驗證的自動更新，可選擇加入 Beta 頻道（在「關於」頁面）。
+- 支援 English、한국어 與繁體中文。
 
 ## 安裝
 
-請從 [GitHub Releases](https://github.com/windowsedd/ValoUtils/releases/latest) 下載最新安裝程式。
+1. 從 [Releases](https://github.com/windowsedd/ValoUtils/releases/latest) 下載 `ValoUtils_x.x.x_x64-setup.exe`。只會安裝給目前使用者，不需要系統管理員權限。
+2. 安裝程式沒有 Authenticode 簽章，第一次執行時 Windows SmartScreen 可能會警告。請選擇**其他資訊 → 仍要執行**。之後的更新會由程式自行驗證。
+3. 開啟 ValoUtils。如果 Riot Client 還沒開，請使用**使用 XMPP 轉送啟動**，聊天、上線狀態與機器人功能都需要它。
 
-| 檔案 | 說明 |
-| --- | --- |
-| `ValoUtils_x.x.x_x64-setup.exe` | NSIS 安裝程式，僅為目前使用者安裝，不需要系統管理員權限。 |
+**需求：**Windows 10 或 11（x64）以及 Riot Client。還原設定檔前請先關閉 VALORANT，Riot Client 會在下次啟動遊戲時套用設定。
 
-安裝程式目前尚未使用 Authenticode 簽章，因此 Windows SmartScreen 可能在首次啟動時顯示警告。若安裝程式是從本專案的 Releases 頁面下載，請選擇「其他資訊」→「仍要執行」。後續更新會由應用程式下載並驗證。
+## 隱私
+
+- 你的資料都保存在電腦上的 `%APPDATA%\ValoUtils`：設定、設定檔、保存的聊天與對戰資料庫（`matches.db`）。記錄檔位於 `%LOCALAPPDATA%\com.windowsedd.valoutils\logs`。
+- ValoUtils 只會與你電腦上的 Riot Client、Riot 遊戲服務溝通，並從 valorant-api.com 下載公開的遊戲圖片。
+- 程式會傳送匿名使用事件到 Aptabase，可在**設定 → 一般 → 隱私**關閉。
+- 只有在你使用相關功能時，文字才會離開電腦：分享設定檔（pastes.dev）、翻譯（Google、DeepL 或你的 AI 提供者），或 AI 功能（你設定的提供者）。AI 絕不會收到其他玩家的名稱。
+
+## 連結（`valoutils://`）
+
+安裝程式會註冊 `valoutils://` 連結。開啟連結時會啟動 ValoUtils（或切換到已開啟的視窗）並跳到對應頁面。
+
+| 連結 | 開啟 | 從哪裡複製 |
+| --- | --- | --- |
+| `valoutils://crosshair?code=<代碼>&name=<名稱>` | 工具 → 準星產生器，顯示該準星 | 準星產生器的**複製連結** |
+| `valoutils://player?riotId=<Name%23Tag>` 或 `?puuid=<puuid>` | 工具 → 玩家查詢，查詢該玩家 | 查詢結果的**複製玩家連結** |
+| `valoutils://match?id=<對戰 ID>` | 在目前頁面上開啟該場計分板 | 聊天 → 紀錄中已保存對戰的**複製對戰連結** |
+
+連結中的值需經過 URL 編碼（`#` 寫成 `%23`）。只有安裝了 ValoUtils 的電腦才能開啟。若 Discord 等程式無法點擊連結，可貼到瀏覽器網址列或 Windows「執行」視窗（Win + R）。玩家與對戰連結需要已登入的 Riot Client。
 
 ## 從原始碼建置
 
-請先安裝 [Bun](https://bun.sh)、Rust 穩定版工具鏈（MSVC 目標），以及 [Tauri 的 Windows 必要環境](https://v2.tauri.app/start/prerequisites/#windows)。
+需要 [Bun](https://bun.sh)、使用 MSVC 目標的穩定版 Rust 工具鏈，以及 [Windows 版 Tauri 必要元件](https://v2.tauri.app/start/prerequisites/#windows)。
 
 ```bash
 git clone https://github.com/windowsedd/ValoUtils.git
 cd ValoUtils
-
 bun install
-bun run dev
-bun run build
+bun run dev      # Vite 加上可熱重載的 Tauri 程式
+bun run build    # 正式版 NSIS 安裝程式
 ```
 
-提交變更前，請執行前端與 Rust 檢查：
+送出 pull request 前請執行：
 
 ```bash
 bun test
 bun run lint
-
 cd src-tauri
-cargo check
-cargo clippy
+cargo clippy --all-targets -- -D warnings
 cargo test --lib
 ```
 
-`bun run dev` 會啟動 Vite 與支援熱更新的 Tauri 開發版應用程式；`bun run build` 會產生用於發行的 NSIS 安裝程式。
+### 更新程式簽章金鑰
+
+`tauri.conf.json` 內含更新程式的公開金鑰，所以 `bun run build` 必須找到對應的私密金鑰才會繼續：
+
+```text
+A public key has been found, but no private key. Make sure to set `TAURI_SIGNING_PRIVATE_KEY` environment variable.
+```
+
+請在執行建置的 shell 中匯出金鑰與密碼（`.env` 只會傳給 Vite，不會傳給 Tauri CLI）：
+
+```bash
+export TAURI_SIGNING_PRIVATE_KEY="$(cat src-tauri/valoutils.key)"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+bun run build
+```
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content src-tauri\valoutils.key -Raw
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+bun run build
+```
+
+安裝程式與更新簽章會輸出到 `src-tauri/target/release/bundle/nsis/`。`src-tauri/valoutils.key` 已列入 gitignore。若要用自己的金鑰簽章，請執行 `bun run tauri signer generate -w src-tauri/valoutils.key`，再把輸出的公開金鑰填入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。請勿提交私密金鑰。
+
+### README 圖片
+
+`assets/readme/` 中的圖片是用 [Takumi](https://www.npmjs.com/package/takumi-js) 從 2 倍解析度的 1280×800 截圖產生（每頁一張 PNG：`live`、`matches`、`chat`、`bot`、`settings`、`about`）：
+
+```bash
+bun run readme:images --shots path/to/screenshots
+```
 
 ## 架構
 
 ```text
-src-tauri/          Rust 後端
-  src/commands/     依功能分類的 Tauri 指令
-  src/riot/         Riot Client lockfile、本機 API 與 pd/glz API client
-  src/xmpp/         Riot 聊天連線與訊息處理
-  src/store.rs      以 JSON 儲存的本機應用程式資料
+src-tauri/          Rust 後端（Tauri 2）
+  src/commands/     Tauri 指令，每個功能一個模組
+  src/riot/         Riot Client lockfile、本機 API 與 pd/glz 遊戲 API 用戶端
+  src/xmpp/         Riot 聊天用戶端
+  src/presence_proxy/  聊天、上線狀態與機器人使用的本機 XMPP 轉送
+  src/match_db.rs   已結束對戰的 SQLite 快取
+  src/store.rs      JSON 設定與設定檔儲存
 
-src/                在 WebView2 執行的 React 前端
-  pages/            設定檔、對戰、社交、商店與工具等功能頁面
-  components/       共用檢視器、計分板、導覽與控制元件
-  util/             Tauri IPC 橋接層、Riot 輔助模組、素材與共用工具
+src/                在 WebView2 中執行的 React 19 前端
+  pages/            每個側邊欄項目一個頁面
+  components/       計分板、即時對戰、設定與共用介面
+  util/             IPC 工具、Riot 素材查詢、格式化
 ```
 
-大多數前端 IPC 都會經過 `src/util/tauri-bridge.ts`。這個橋接層會將 `settings:profile:load` 之類的通道名稱對應至 `settings_profile_load` 等 Rust 指令，再透過相同的監聽介面傳遞指令回覆與後端事件。匯入分享設定檔時，則由 `src/util/share.ts` 中的小型輔助函式直接呼叫 `invoke()`。
+前端以 `invoke()` 呼叫 Rust 指令，並透過 `src/util/ipc.ts` 的 `listenEvent` 接收後端事件。後端讀取 Riot Client lockfile 進行驗證，經由 `127.0.0.1` 與本機用戶端溝通，再從 Riot 的 Player Data（`pd`）與 Game（`glz`）服務取得帳號與遊戲資料。設定檔會以原本的編碼格式保存，因此還原時不會遺失 ValoUtils 不認得的設定。
 
-驗證帳號時，Rust 後端會讀取 Riot Client lockfile，並透過 `127.0.0.1` 與本機客戶端通訊。帳號與遊戲資料則來自 Riot 私人的 Player Data (`pd`) 與 Game (`glz`) 服務，聊天功能使用獨立的 XMPP 連線。設定檔在本機儲存時會保留原始編碼，還原時不會遺失 ValoUtils 尚未識別的設定。
+## 發布
 
-## 發行流程
+### 測試正式版
 
-推送 `v*` tag 時，GitHub Actions 會啟動發行工作流程。它會確認 tag 與專案版本一致，建置並簽署 Tauri 更新檔，接著建立包含 NSIS 安裝程式與更新資訊清單的 GitHub Release 草稿。請先在乾淨的 `master` 分支執行發行輔助工具，同步版本資料並建立發行 commit 與 annotated tag，再推送至遠端：
+依上方說明建置安裝程式。需要注意兩個檔案：
+
+```text
+src-tauri/target/release/valoutils.exe                                    程式本體
+src-tauri/target/release/bundle/nsis/ValoUtils_<version>_x64-setup.exe    使用者安裝的檔案
+```
+
+直接執行 `.exe` 是最快的檢查方式；若改動涉及捷徑、解除安裝項目或原地更新，請用安裝程式測試。正式版與 `bun run dev` 有幾點不同：
+
+- **記錄檔**會寫入 `%LOCALAPPDATA%\com.windowsedd.valoutils\logs\latest.log`（關於 → 開啟記錄檔資料夾），之前的執行會保存為帶日期的檔案。若要使用 DevTools，請開啟設定 → 進階 → 開發人員工具並重新啟動。
+- **資料與平常的安裝共用**：任何版本都會讀寫 `%APPDATA%\ValoUtils` 下的檔案。測試會寫入資料的功能前，請先備份。
+- **更新程式會實際運作**：啟動時與每小時檢查一次。測試時請在「關於」頁面關閉自動更新，以免被正式版取代。
+- **草稿不是 `latest`**：更新程式讀取 `releases/latest/download/latest.json`，而 GitHub 不把草稿版本算作最新版本，所以檢查工作流程產生的草稿是安全的。發布後才會推送更新。
+
+建立標籤前，請確認 `package.json`、`Cargo.toml` 與 `Cargo.lock` 的版本一致，否則發布工作流程會失敗：
+
+```bash
+bun run version:check 1.0.9
+```
+
+### 發布版本
+
+推送 `v*` 標籤會執行發布工作流程：比對標籤與專案版本、建置並簽署安裝程式與更新檔案，然後建立 GitHub Release 草稿。在乾淨的 `master` 上執行：
 
 ```bash
 bun run version 1.0.8
 git push origin HEAD:master --follow-tags
 ```
 
+推送到 `beta` 分支會發布持續更新的 `beta` 預覽版，Beta 頻道的使用者會收到這個版本。
+
 ## 免責聲明
 
-ValoUtils 是非官方第三方工具，與 Riot Games 沒有從屬、認可或合作關係。它依賴 Riot 的私人 API；這些 API 可能隨時變更、限制存取或停止運作。
-
-還原設定檔會覆寫目前的 VALORANT 設定。若日後可能需要恢復現有配置，請先將它儲存為設定檔。
+ValoUtils 是非官方的第三方工具，與 Riot Games 沒有任何關聯，也未獲其認可。它使用 Riot 的非公開 API，這些 API 隨時可能變更或停止運作。還原設定檔會覆蓋目前的 VALORANT 設定，若之後可能想恢復，請先把目前的設定存成設定檔。

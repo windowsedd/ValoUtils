@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{broadcast, Mutex as AsyncMutex};
 use tokio_rustls::client::TlsStream;
@@ -212,12 +212,172 @@ async fn get_pas_token(access_token: &str) -> Result<String, String> {
     response.text().await.map_err(|e| e.to_string())
 }
 
+const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
+const CHAT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Interleaves resolved addresses IPv4-first (`v4, v6, v4, v6, ...`).
+/// Riot's Cloudflare Spectrum `:5223` endpoints often publish AAAA records that
+/// blackhole TCP SYNs on dual-stack Windows setups, causing sequential
+/// `TcpStream::connect` to stall for ~21 s (`os error 10060`) before falling back.
+fn order_chat_addrs(
+    addrs: impl IntoIterator<Item = std::net::SocketAddr>,
+) -> Vec<std::net::SocketAddr> {
+    let (v4, v6): (Vec<_>, Vec<_>) = addrs
+        .into_iter()
+        .partition(std::net::SocketAddr::is_ipv4);
+    let mut ordered = Vec::with_capacity(v4.len() + v6.len());
+    let mut i4 = v4.into_iter();
+    let mut i6 = v6.into_iter();
+    loop {
+        match (i4.next(), i6.next()) {
+            (Some(a), Some(b)) => {
+                ordered.push(a);
+                ordered.push(b);
+            }
+            (Some(a), None) => ordered.push(a),
+            (None, Some(b)) => ordered.push(b),
+            (None, None) => break,
+        }
+    }
+    ordered
+}
+
+/// Dials `addrs` using Happy Eyeballs (staggered concurrent connect, IPv4 first)
+/// with a bounded total timeout so a blackholed IPv6 route never stalls chat.
+async fn connect_addrs(
+    addrs: Vec<std::net::SocketAddr>,
+    stagger: Duration,
+    total_timeout: Duration,
+) -> Result<tokio::net::TcpStream, String> {
+    if addrs.is_empty() {
+        return Err("DNS returned no addresses".into());
+    }
+    let race = async {
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut iter = addrs.into_iter();
+        let mut last_v4_error: Option<String> = None;
+        let mut last_error: Option<String> = None;
+
+        if let Some(first) = iter.next() {
+            tasks.spawn(async move {
+                (
+                    first.is_ipv4(),
+                    tokio::net::TcpStream::connect(first).await,
+                )
+            });
+        }
+        let mut next_addr = iter.next();
+
+        loop {
+            if let Some(addr) = next_addr {
+                tokio::select! {
+                    joined = tasks.join_next(), if !tasks.is_empty() => {
+                        match joined {
+                            Some(Ok((_, Ok(stream)))) => {
+                                tasks.abort_all();
+                                let _ = stream.set_nodelay(true);
+                                return Ok(stream);
+                            }
+                            Some(Ok((is_v4, Err(err)))) => {
+                                if is_v4 {
+                                    last_v4_error = Some(err.to_string());
+                                }
+                                last_error = Some(err.to_string());
+                                next_addr = iter.next();
+                                tasks.spawn(async move {
+                                    (addr.is_ipv4(), tokio::net::TcpStream::connect(addr).await)
+                                });
+                            }
+                            Some(Err(err)) => {
+                                last_error = Some(err.to_string());
+                                next_addr = iter.next();
+                                tasks.spawn(async move {
+                                    (addr.is_ipv4(), tokio::net::TcpStream::connect(addr).await)
+                                });
+                            }
+                            None => {}
+                        }
+                    }
+                    () = tokio::time::sleep(stagger) => {
+                        next_addr = iter.next();
+                        tasks.spawn(async move {
+                            (addr.is_ipv4(), tokio::net::TcpStream::connect(addr).await)
+                        });
+                    }
+                }
+            } else {
+                match tasks.join_next().await {
+                    Some(Ok((_, Ok(stream)))) => {
+                        tasks.abort_all();
+                        let _ = stream.set_nodelay(true);
+                        return Ok(stream);
+                    }
+                    Some(Ok((is_v4, Err(err)))) => {
+                        if is_v4 {
+                            last_v4_error = Some(err.to_string());
+                        }
+                        last_error = Some(err.to_string());
+                    }
+                    Some(Err(err)) => {
+                        last_error = Some(err.to_string());
+                    }
+                    None => {
+                        return Err(last_v4_error
+                            .or(last_error)
+                            .unwrap_or_else(|| "connection failed".into()));
+                    }
+                }
+            }
+        }
+    };
+
+    tokio::time::timeout(total_timeout, race)
+        .await
+        .unwrap_or_else(|_| Err(format!("timed out after {}s", total_timeout.as_secs())))
+}
+
+/// Resolves and connects to a Riot XMPP chat host (`:5223`), preferring IPv4
+/// with Happy Eyeballs fallback so dead IPv6 routes don't trigger `os error 10060`.
+/// If the first attempt fails quickly (e.g., transient DNS/network blip while
+/// Wi-Fi is recovering), retries once after 1 s within the overall budget.
+pub(crate) async fn connect_chat_tcp(
+    host: &str,
+    port: u16,
+) -> Result<tokio::net::TcpStream, String> {
+    let deadline = tokio::time::Instant::now() + CHAT_CONNECT_TIMEOUT;
+    let attempt = |budget: Duration| async move {
+        let resolved = tokio::time::timeout(budget, tokio::net::lookup_host((host, port)))
+            .await
+            .map_err(|_| format!("DNS lookup for {host}:{port} timed out"))?
+            .map_err(|e| format!("DNS lookup for {host}:{port} failed: {e}"))?;
+        let addrs = order_chat_addrs(resolved);
+        connect_addrs(addrs, HAPPY_EYEBALLS_DELAY, budget).await
+    };
+
+    let started = tokio::time::Instant::now();
+    match attempt(CHAT_CONNECT_TIMEOUT).await {
+        Ok(stream) => Ok(stream),
+        Err(first_error) => {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            // Retry once if the first failure was quick (network/DNS still coming back up).
+            if started.elapsed() < Duration::from_secs(4) && remaining > Duration::from_secs(2) {
+                log::warn!(
+                    "XMPP connect to {host}:{port} failed quickly ({first_error}); retrying in 1s"
+                );
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let retry_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if retry_budget > Duration::from_millis(500) {
+                    return attempt(retry_budget).await;
+                }
+            }
+            Err(first_error)
+        }
+    }
+}
+
 async fn tls_connect(region: &XmppRegion) -> Result<Stream, String> {
     let host = format!("{}.chat.si.riotgames.com", region.affinity);
-    let tcp = tokio::net::TcpStream::connect((host.as_str(), 5223))
-        .await
-        .map_err(|e| e.to_string())?;
-    let _ = tcp.set_nodelay(true);
+    let tcp = connect_chat_tcp(&host, 5223).await?;
 
     let mut root_store = rustls::RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -416,8 +576,13 @@ pub async fn login(
         messages: messages.clone(),
     });
 
+    log::info!(
+        "Direct XMPP connected (affinity={affinity}, domain={}.pvp.net, generation={generation})",
+        region.domain
+    );
     let write_for_presence = handle.clone();
     let own_puuid = puuid.to_string();
+    let affinity_label = affinity.to_string();
     tokio::spawn(async move {
         run_background(
             read,
@@ -429,6 +594,7 @@ pub async fn login(
             own_puuid,
             own_display_name,
             write_for_presence,
+            affinity_label,
         )
         .await
     });
@@ -472,16 +638,18 @@ async fn run_background(
     own_puuid: String,
     own_display_name: String,
     handle: Arc<XmppHandle>,
+    affinity: String,
 ) {
+    let started_at = std::time::Instant::now();
     let mut presence_interval = tokio::time::interval(std::time::Duration::from_secs(120));
     presence_interval.tick().await; // first tick fires immediately; skip it, we already sent initial presence
 
-    loop {
+    let reason = loop {
         tokio::select! {
             _ = presence_interval.tick() => {
                 let stanza = build_presence_stanza();
-                if handle.send_raw(&stanza).await.is_err() {
-                    break;
+                if let Err(error) = handle.send_raw(&stanza).await {
+                    break format!("keep-alive send failed: {error}");
                 }
             }
             result = read_stanza(&mut read) => {
@@ -495,11 +663,15 @@ async fn run_background(
                         &own_puuid,
                         &own_display_name,
                     ),
-                    Err(_) => break,
+                    Err(error) => break format!("read ended: {error}"),
                 }
             }
         }
-    }
+    };
+    log::info!(
+        "Direct XMPP disconnected (affinity={affinity}, generation={generation}, duration={}s): {reason}",
+        started_at.elapsed().as_secs()
+    );
     let _ = presence_events.send(PresenceSignal::Disconnected { generation });
     alive.store(false, Ordering::SeqCst);
 }
@@ -734,5 +906,48 @@ mod chat_round_tests {
             ("pregame", None, None)
         );
         assert_eq!(ChatRound::from_presence(&state("MENUS", None, None)), None);
+    }
+
+    #[test]
+    fn order_chat_addrs_prefers_ipv4_first_and_interleaves_ipv6() {
+        use std::net::SocketAddr;
+        let addrs: Vec<SocketAddr> = [
+            "[2606:4700:90::1]:5223",
+            "[2606:4700:90::2]:5223",
+            "172.65.217.212:5223",
+            "172.65.217.213:5223",
+        ]
+        .into_iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+        let ordered = super::order_chat_addrs(addrs);
+        assert_eq!(
+            ordered.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            vec![
+                "172.65.217.212:5223",
+                "[2606:4700:90::1]:5223",
+                "172.65.217.213:5223",
+                "[2606:4700:90::2]:5223",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_addrs_falls_back_when_first_candidate_fails() {
+        let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_addr = dead.local_addr().unwrap();
+        drop(dead);
+
+        let live = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live_addr = live.local_addr().unwrap();
+
+        let stream = super::connect_addrs(
+            vec![dead_addr, live_addr],
+            std::time::Duration::from_millis(20),
+            std::time::Duration::from_secs(3),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), live_addr);
     }
 }

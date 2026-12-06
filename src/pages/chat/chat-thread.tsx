@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { SystemLine } from "./chat-controller-state";
 import { FaRotate, FaUserGroup } from "react-icons/fa6";
 import { PlayerCardAvatar } from "./player-card-avatar";
+import { ChatMessagesSkeleton } from "./chat-skeleton";
 import {
 	chatDayDividers,
 	chatMessageKey,
@@ -118,6 +119,8 @@ export const ChatThread = ({
 	formatRound,
 	notice,
 	icon,
+	actions,
+	hideHeader = false,
 }: {
 	title: string;
 	subtitle: string;
@@ -132,7 +135,8 @@ export const ChatThread = ({
 	labels: ThreadLabels;
 	onRetryHistory: () => void;
 	onTranslate: (message: ChatMessage) => void;
-	onOpenFriends: (trigger: HTMLButtonElement) => void;
+	/** Opens the Friends drawer on narrow windows; without it no button shows. */
+	onOpenFriends?: (trigger: HTMLButtonElement) => void;
 	/** Party/team/all: portrait, Riot ID and agent for each sender. */
 	describeSender?: (message: ChatMessage) => ChatThreadSender;
 	/** Party/team/all: label for the round divider ("Round 5 · 2 : 1"). */
@@ -141,6 +145,10 @@ export const ChatThread = ({
 	notice?: string;
 	/** Header badge; the title's initial is used without one. */
 	icon?: ReactNode;
+	/** Buttons at the right of the header, e.g. Invite and Profile for a friend. */
+	actions?: ReactNode;
+	/** The caller draws its own header (a saved match's card). */
+	hideHeader?: boolean;
 }) => {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickRef = useRef(true);
@@ -168,6 +176,7 @@ export const ChatThread = ({
 
 	return (
 		<section className="flex min-h-0 flex-1 flex-col bg-(--surface)">
+			{!hideHeader && (
 			<header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-(--line) px-3">
 				{icon ?? (
 					<span className="grid size-7.5 shrink-0 place-items-center rounded-[6px] bg-(--control) text-[11px] font-medium text-(--text-secondary)">
@@ -178,6 +187,8 @@ export const ChatThread = ({
 					<h1 className="truncate text-[13px] font-semibold text-(--text-primary)">{title}</h1>
 					<p className="truncate text-[11px] text-(--text-muted)">{subtitle}</p>
 				</div>
+				{actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+				{onOpenFriends && (
 				<button
 					type="button"
 					onClick={(event) => onOpenFriends(event.currentTarget)}
@@ -186,7 +197,9 @@ export const ChatThread = ({
 				>
 					<FaUserGroup />
 				</button>
+				)}
 			</header>
+			)}
 
 			{historyError && (
 				<div className="flex shrink-0 items-center gap-3 border-b border-(--signal-neg)/25 bg-(--signal-neg)/8 px-3 py-2 text-[11px] text-(--signal-neg)">
@@ -202,7 +215,8 @@ export const ChatThread = ({
 				</div>
 			)}
 
-			{historyLoading && (
+			{/* With nothing to show yet, the log holds skeleton bubbles instead. */}
+			{historyLoading && messages.length > 0 && (
 				<p className="shrink-0 px-3 pt-2 text-[11px] text-(--text-muted)">{labels.historyLoading}</p>
 			)}
 
@@ -216,7 +230,11 @@ export const ChatThread = ({
 				}}
 				className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4"
 			>
-				{messages.length === 0 && systemLines.length === 0 ? (
+				{historyLoading && messages.length === 0 && systemLines.length === 0 ? (
+					<div className="-mx-4 -my-4">
+						<ChatMessagesSkeleton label={labels.historyLoading} />
+					</div>
+				) : messages.length === 0 && systemLines.length === 0 ? (
 					<div className="flex h-full items-center justify-center text-[12px] text-(--text-muted)">
 						{labels.empty}
 					</div>
@@ -250,11 +268,11 @@ export const ChatThread = ({
 									role="separator"
 									className={`flex items-center gap-3 text-[10px] font-medium uppercase tracking-wide text-(--text-muted) before:h-px before:flex-1 before:bg-(--line) after:h-px after:flex-1 after:bg-(--line) ${index === 0 || dayDivider != null ? "mb-4" : "mb-4 mt-6"}`}
 								>
-									<span className="tabular-nums">{formatRound(roundDivider)}</span>
+									<span className="[font-variant-numeric:tabular-nums]">{formatRound(roundDivider)}</span>
 								</div>
 							)}
 							<article
-								className={`flex gap-2.5 ${message.isSelf ? "justify-end" : "justify-start"} ${opensGroup ? (index === 0 || roundDivider || dayDivider != null ? "" : "mt-5") : "mt-1.5"}`}
+								className={`group flex gap-2.5 ${message.isSelf ? "justify-end" : "justify-start"} ${opensGroup ? (index === 0 || roundDivider || dayDivider != null ? "" : "mt-4") : "mt-1"}`}
 							>
 								{sender &&
 									(opensGroup ? (
@@ -297,8 +315,12 @@ export const ChatThread = ({
 											aria-label={labels.translate}
 											aria-pressed={Boolean(translated)}
 											title={labels.translate}
-											className={`mb-px flex size-6.5 shrink-0 items-center justify-center rounded-[6px] outline-none transition-colors duration-150 hover:bg-(--accent-soft) hover:text-(--accent-selected) focus-visible:bg-(--accent-soft) focus-visible:text-(--accent-selected) disabled:opacity-40 ${
-												translated ? "bg-(--accent-soft) text-(--accent-selected)" : "text-(--text-muted)"
+											className={`mb-px flex size-6.5 shrink-0 items-center justify-center rounded-[6px] outline-none transition-[color,background-color,opacity] duration-150 hover:bg-(--accent-soft) hover:text-(--accent-selected) focus-visible:bg-(--accent-soft) focus-visible:text-(--accent-selected) focus-visible:opacity-100 disabled:opacity-40 ${
+												// Hover/focus only, so a busy room isn't a column of icons; a
+												// translated or translating line keeps its toggle visible.
+												translated || translatingMessageId === key
+													? "bg-(--accent-soft) text-(--accent-selected)"
+													: "text-(--text-muted) opacity-0 group-hover:opacity-100"
 											}`}
 										>
 											<TranslateIcon />
@@ -307,6 +329,11 @@ export const ChatThread = ({
 											</span>
 										</button>
 										)}
+										{/* Time beside the bubble on hover, so it reserves no row of its own. */}
+										<span className="mb-1.5 shrink-0 whitespace-nowrap text-[10px] text-(--text-muted) opacity-0 transition-opacity duration-150 [font-variant-numeric:tabular-nums] group-hover:opacity-100 group-focus-within:opacity-100">
+											{formatClock(message.timestamp)}
+											{message.isSelf && labels.sent ? ` · ${labels.sent}` : ""}
+										</span>
 									</div>
 									{translated && (
 										<p className="mt-2 max-w-95 wrap-anywhere border-l-2 border-(--accent-border) pl-2.5 text-[12px] leading-5 text-(--text-secondary)">
@@ -318,10 +345,6 @@ export const ChatThread = ({
 											{translationError}
 										</p>
 									)}
-									<p className="mt-1.5 text-[10px] tabular-nums text-(--text-muted)">
-										{formatClock(message.timestamp)}
-										{message.isSelf && labels.sent ? ` · ${labels.sent}` : ""}
-									</p>
 								</div>
 							</article>
 							</Fragment>

@@ -212,7 +212,7 @@ fn resolves_only_to_loopback(addresses: &[IpAddr]) -> bool {
             .all(|address| matches!(address, IpAddr::V4(ip) if ip.is_loopback()))
 }
 
-async fn verify_loopback_hostname(host: &str) -> Result<(), String> {
+pub(crate) async fn verify_loopback_hostname(host: &str) -> Result<(), String> {
     let addresses = tokio::net::lookup_host((host, 0))
         .await
         .map_err(|error| format!("Could not resolve {host}: {error}"))?

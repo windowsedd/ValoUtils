@@ -48,10 +48,11 @@ describe("parseArgs", () => {
   });
 });
 
-test("README uses only the social preview hero asset", () => {
+test("README uses the Takumi-rendered hero, never the old banner", () => {
   const root = resolve(import.meta.dir, "..");
   const readme = readFileSync(resolve(root, "README.md"), "utf8");
-  expect(readme).toContain('src="assets/social-preview.png"');
+  expect(readme).toContain('src="assets/readme/hero.webp"');
+  expect(existsSync(resolve(root, "assets", "readme", "hero.webp"))).toBe(true);
   expect(readme).not.toMatch(/assets\/banner\.(?:svg|png)/);
   expect(existsSync(resolve(root, "assets", "banner.svg"))).toBe(false);
   expect(existsSync(resolve(root, "assets", "banner.png"))).toBe(false);

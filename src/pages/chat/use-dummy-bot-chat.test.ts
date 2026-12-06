@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DUMMY_BOT_CID, dummyBotMessages } from "./use-dummy-bot-chat";
+import { DUMMY_BOT_CID, dummyBotMessages, sameTranscript } from "./use-dummy-bot-chat";
 
 describe("dummy bot chat", () => {
   test("maps the bot transcript onto chat messages", () => {
@@ -15,5 +15,15 @@ describe("dummy bot chat", () => {
       [false, "ValoUtils Bot", DUMMY_BOT_CID],
     ]);
     expect(messages[1].sender).not.toBe(messages[0].sender);
+  });
+
+  test("an unchanged poll keeps the transcript, a new or rolled line replaces it", () => {
+    const line = (id: string) => ({ id, body: id, isSelf: false, timestamp: "" });
+    const current = [line("1"), line("2")];
+    expect(sameTranscript(current, [line("1"), line("2")])).toBe(true);
+    expect(sameTranscript(current, [line("1"), line("2"), line("3")])).toBe(false);
+    // At the 200-line cap the count holds while the oldest line drops off.
+    expect(sameTranscript(current, [line("2"), line("3")])).toBe(false);
+    expect(sameTranscript([], [])).toBe(true);
   });
 });

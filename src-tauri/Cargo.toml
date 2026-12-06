@@ -59,6 +59,7 @@ x509-parser = "0.18"
 windowsedd-valorant-api = "0.2"
 ring = "0.17"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 schannel = "0.1"

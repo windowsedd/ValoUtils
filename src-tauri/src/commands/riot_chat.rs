@@ -370,9 +370,12 @@ async fn resolve_matched_custom_command(
 
 fn deliver_proactive_direct_with(
     body: &str,
-    deliver: impl FnOnce(&str) -> Result<(), String>,
+    mut deliver: impl FnMut(&str) -> Result<(), String>,
 ) -> Result<String, RiotError> {
-    deliver(body).map_err(RiotError::InvalidCommand)?;
+    let parts = chat_command::split_custom_messages(body, chat_command::DIRECT_SPLIT_MAX);
+    for part in &parts {
+        deliver(part).map_err(RiotError::InvalidCommand)?;
+    }
     Ok("Dummy Bot sent you a direct message.".into())
 }
 
@@ -1608,6 +1611,7 @@ async fn poll_loop(
 ) {
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(interval_ms));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut presence_rx = crate::presence_proxy::subscribe_presence_match_state();
     let mut memory = PollMemory::default();
 
     loop {
@@ -1616,6 +1620,12 @@ async fn poll_loop(
             // rather than racing one more round of network calls.
             biased;
             _ = &mut shutdown => break,
+            Ok(()) = presence_rx.changed() => {
+                let presence = presence_rx.borrow_and_update().clone();
+                if let Some(transition) = memory.lifecycle.observe_presence_end(&presence) {
+                    process_lifecycle_transitions(&app, &mut memory, vec![transition]).await;
+                }
+            }
             _ = ticker.tick() => {
                 if let Err(error) = poll_once(&app, &client_slot, &mut memory).await {
                     // A closed or signed-out Riot Client is the ordinary case
@@ -1852,6 +1862,8 @@ fn lifecycle_warning(app: &AppHandle, event: &str, error: impl std::fmt::Display
 /// A group post reuses the ordinary `.send` path, so room resolution, the
 /// in-game MUC preference and translation behave exactly as they do for a
 /// hand-typed line.
+const GROUP_SPLIT_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+
 async fn deliver_lifecycle_message(
     app: &AppHandle,
     event: &str,
@@ -1868,22 +1880,36 @@ async fn deliver_lifecycle_message(
                 "" => "none",
                 value => value,
             };
-            let line = format!(".send {channel} {language} {body}");
-            if let Err(error) = execute_typed_translation(&line, Some(app)).await {
-                lifecycle_warning(app, event, error);
+            let parts = chat_command::split_custom_messages(body, chat_command::GROUP_SPLIT_MAX);
+            for (index, part) in parts.iter().enumerate() {
+                if index > 0 {
+                    tokio::time::sleep(GROUP_SPLIT_DELAY).await;
+                }
+                let line = format!(".send {channel} {language} {part}");
+                if let Err(error) = execute_typed_translation(&line, Some(app)).await {
+                    lifecycle_warning(app, event, error);
+                    break;
+                }
             }
         }
     }
 }
 
 async fn deliver_lifecycle_direct(app: &AppHandle, event: &str, language: &str, body: &str) {
-    match resolve_direct_message(language, body, Some(app)).await {
-        Ok(body) => {
-            if let Err(error) = deliver_proactive_direct(&body) {
+    let parts = chat_command::split_custom_messages(body, chat_command::DIRECT_SPLIT_MAX);
+    for part in &parts {
+        match resolve_direct_message(language, part, Some(app)).await {
+            Ok(resolved) => {
+                if let Err(error) = deliver_proactive_direct(&resolved) {
+                    lifecycle_warning(app, event, error);
+                    break;
+                }
+            }
+            Err(error) => {
                 lifecycle_warning(app, event, error);
+                break;
             }
         }
-        Err(error) => lifecycle_warning(app, event, error),
     }
 }
 
@@ -1895,6 +1921,23 @@ fn take_prepared_match_ends(memory: &mut PollMemory, match_id: &str) -> Vec<Prep
         .partition(|prepared| prepared.match_id == match_id);
     memory.prepared_match_ends = others;
     mine
+}
+
+async fn filter_lifecycle_by_queue(
+    app: &AppHandle,
+    commands: Vec<chat_command::CustomBotCommand>,
+) -> Vec<chat_command::CustomBotCommand> {
+    if commands
+        .iter()
+        .all(|command| command.queue_scope == chat_command::CustomCommandQueueScope::All)
+    {
+        return commands;
+    }
+    let queue_id = super::bot_template::current_queue_id(app).await;
+    commands
+        .into_iter()
+        .filter(|command| command.queue_scope.matches_queue(queue_id.as_deref()))
+        .collect()
 }
 
 async fn process_lifecycle_transitions(
@@ -1909,10 +1952,14 @@ async fn process_lifecycle_transitions(
     for transition in transitions {
         match transition {
             LifecycleTransition::PregameStarted { .. } => {
-                let pregame = chat_command::find_lifecycle_commands(
-                    &commands,
-                    chat_command::CustomCommandWhen::OnPregame,
-                );
+                let pregame = filter_lifecycle_by_queue(
+                    app,
+                    chat_command::find_lifecycle_commands(
+                        &commands,
+                        chat_command::CustomCommandWhen::OnPregame,
+                    ),
+                )
+                .await;
                 if pregame.is_empty() {
                     continue;
                 }
@@ -1940,14 +1987,31 @@ async fn process_lifecycle_transitions(
             }
             LifecycleTransition::MatchStarted { match_id } => {
                 memory.prepared_match_ends.clear();
-                let start = chat_command::find_lifecycle_commands(
+                let raw_start = chat_command::find_lifecycle_commands(
                     &commands,
                     chat_command::CustomCommandWhen::OnMatchStart,
                 );
-                let end = chat_command::find_lifecycle_commands(
+                let raw_end = chat_command::find_lifecycle_commands(
                     &commands,
                     chat_command::CustomCommandWhen::OnMatchEnd,
                 );
+                let needs_queue = raw_start
+                    .iter()
+                    .chain(raw_end.iter())
+                    .any(|command| command.queue_scope != chat_command::CustomCommandQueueScope::All);
+                let queue_id = if needs_queue {
+                    super::bot_template::current_queue_id(app).await
+                } else {
+                    None
+                };
+                let start: Vec<_> = raw_start
+                    .into_iter()
+                    .filter(|command| command.queue_scope.matches_queue(queue_id.as_deref()))
+                    .collect();
+                let end: Vec<_> = raw_end
+                    .into_iter()
+                    .filter(|command| command.queue_scope.matches_queue(queue_id.as_deref()))
+                    .collect();
                 let messages: Vec<String> = start
                     .iter()
                     .chain(end.iter())
@@ -2177,6 +2241,8 @@ mod tests {
     fn direct_custom_command(language: &str, message: &str) -> chat_command::CustomBotCommand {
         chat_command::CustomBotCommand {
             when: chat_command::CustomCommandWhen::Command,
+            enabled: true,
+            queue_scope: chat_command::CustomCommandQueueScope::All,
             trigger: "dm".into(),
             action: "send".into(),
             channel: "direct".into(),
@@ -2402,6 +2468,8 @@ mod tests {
         vec![
             chat_command::CustomBotCommand {
                 when: chat_command::CustomCommandWhen::Command,
+                enabled: true,
+                queue_scope: chat_command::CustomCommandQueueScope::All,
                 trigger: "gg".into(),
                 action: "send".into(),
                 channel: "team".into(),
@@ -2411,6 +2479,8 @@ mod tests {
             },
             chat_command::CustomBotCommand {
                 when: chat_command::CustomCommandWhen::Command,
+                enabled: true,
+                queue_scope: chat_command::CustomCommandQueueScope::All,
                 trigger: "last".into(),
                 action: "tran".into(),
                 channel: "team".into(),
@@ -2656,6 +2726,8 @@ mod tests {
     fn the_composer_keeps_custom_send_templates_until_execution() {
         let command = chat_command::CustomBotCommand {
             when: chat_command::CustomCommandWhen::Command,
+            enabled: true,
+            queue_scope: chat_command::CustomCommandQueueScope::All,
             trigger: "scout".into(),
             action: "send".into(),
             channel: "team".into(),
@@ -2990,6 +3062,8 @@ mod tests {
     fn a_saved_trigger_cannot_take_over_ascii() {
         let commands = vec![chat_command::CustomBotCommand {
             when: chat_command::CustomCommandWhen::Command,
+            enabled: true,
+            queue_scope: chat_command::CustomCommandQueueScope::All,
             trigger: ".ascii".into(),
             action: "send".into(),
             channel: "team".into(),

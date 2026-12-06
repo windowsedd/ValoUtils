@@ -16,11 +16,27 @@ import { localize } from "@/util/valorant-assets";
 import type { MatchDetails, MatchListEntry, MatchListResponse } from "@/types/matches";
 import { mapIcon, mapName } from "@/util/valorant-maps";
 import { queueAccent, queueLabel } from "@/util/valorant-queues";
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { LuChevronDown, LuHistory } from "react-icons/lu";
+import { LuChevronDown, LuChevronLeft, LuChevronRight, LuHistory } from "react-icons/lu";
+import { SelectMenu } from "@/components/select-menu";
+import { MATCH_SORTS, sortMatches, type MatchSort } from "./matches/match-sort";
 
 const PAGE_SIZE = 20;
+const SORT_STORAGE_KEY = "valoutils.matches.sort";
+
+/** The last sort is a per-viewer convenience; storage may be unavailable. */
+const readStoredSort = (): MatchSort => {
+	try {
+		const stored = localStorage.getItem(SORT_STORAGE_KEY);
+		return MATCH_SORTS.includes(stored as MatchSort) ? (stored as MatchSort) : "newest";
+	} catch {
+		return "newest";
+	}
+};
+
+const pagerButton =
+	"grid size-8 place-items-center rounded-[6px] border border-(--border) bg-(--control) text-(--text-secondary) transition-colors hover:bg-(--surface-hover) hover:text-(--text-primary) disabled:cursor-not-allowed disabled:opacity-40";
 
 // Use the panel width: the app rail and page padding can leave much less room
 // than a viewport breakpoint implies. Headers and cells share these thresholds.
@@ -211,6 +227,11 @@ const Matches = () => {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [loginRequired, setLoginRequired] = useState(false);
+	/** Page of the match history, 0 = newest. Riot pages by start index. */
+	const [page, setPage] = useState(0);
+	/** A page change in flight: the old page stays on screen, dimmed. */
+	const [pageLoading, setPageLoading] = useState(false);
+	const [sort, setSort] = useState<MatchSort>(readStoredSort);
 
 	const [aiResults, setAiResults] = useState<Record<string, string>>({});
 	const aiPendingRef = useRef(new Set<string>());
@@ -222,6 +243,7 @@ const Matches = () => {
 const applyResponse = (message: any) => {
 			const res = message as MatchListResponse;
 			setLoading(false);
+			setPageLoading(false);
 			if (!res.success) {
 				setLoginRequired(res.code === "loginRequired");
 				const throttled = rateLimitedSeconds(res);
@@ -240,15 +262,34 @@ const applyResponse = (message: any) => {
 
 		let active = true;
 
-		invoke<any>("match_list", { args: [0, PAGE_SIZE] }).then(reply => { if (active) applyResponse(reply); }).catch(error => { if (active) applyResponse({ success: false, error: String(error) }); });
+		invoke<any>("match_list", { args: [page * PAGE_SIZE, PAGE_SIZE] }).then(reply => { if (active) applyResponse(reply); }).catch(error => { if (active) applyResponse({ success: false, error: String(error) }); });
 
 		return () => { active = false; };
-}, [t, reloadKey]);
+}, [t, reloadKey, page]);
 
 	useEffect(() => {
 		const ids = entries.map((e) => e.matchId).filter(Boolean);
 		if (ids.length) prefetch(ids);
 	}, [entries, prefetch]);
+
+	const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+	const goToPage = (next: number) => {
+		if (next < 0 || next >= pageCount || next === page || pageLoading) return;
+		setPageLoading(true);
+		setPage(next);
+		invoke("analytics_track", { args: ["matches:page", JSON.stringify({ page: next })] }).catch(() => {});
+	};
+	const chooseSort = (next: MatchSort) => {
+		setSort(next);
+		try {
+			localStorage.setItem(SORT_STORAGE_KEY, next);
+		} catch {
+			/* Remembering the sort is a convenience. */
+		}
+	};
+	const sorted = useMemo(() => sortMatches(entries, details, sort), [entries, details, sort]);
+	const firstShown = entries.length ? page * PAGE_SIZE + 1 : 0;
+	const lastShown = page * PAGE_SIZE + entries.length;
 
 	const toggle = (matchId: string) => {
 		setExpanded((prev) => {
@@ -290,7 +331,45 @@ const applyResponse = (message: any) => {
 				)}
 
 				{!loading && !error && !loginRequired && (
-					<SectionCard title={t("matches.recentMatches")} count={entries.length} className="@container min-w-0">
+					<SectionCard
+						title={t("matches.recentMatches")}
+						className="@container min-w-0"
+						right={
+							<div className="flex items-center gap-2">
+								<SelectMenu
+									ariaLabel={t("matches.sortBy")}
+									value={sort}
+									onChange={chooseSort}
+									className="h-8 min-w-32 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary) outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]"
+									options={MATCH_SORTS.map((option) => ({ value: option, label: t(`matches.sort_${option}`) }))}
+								/>
+								{/* Riot pages the history newest first: left is newer, right is older. */}
+								<span data-match-range="" className="hidden whitespace-nowrap text-[11px] tabular-nums text-(--text-muted) @min-[30rem]:inline">
+									{t("matches.range", { from: firstShown, to: lastShown, total })}
+								</span>
+								<button
+									type="button"
+									className={pagerButton}
+									onClick={() => goToPage(page - 1)}
+									disabled={page === 0 || pageLoading}
+									aria-label={t("matches.newerPage")}
+									title={t("matches.newerPage")}
+								>
+									<LuChevronLeft aria-hidden="true" />
+								</button>
+								<button
+									type="button"
+									className={pagerButton}
+									onClick={() => goToPage(page + 1)}
+									disabled={page >= pageCount - 1 || pageLoading}
+									aria-label={t("matches.olderPage")}
+									title={t("matches.olderPage")}
+								>
+									<LuChevronRight aria-hidden="true" />
+								</button>
+							</div>
+						}
+					>
 						{entries.length === 0 ? (
 							<div className="flex flex-col items-center justify-center gap-2 py-10 text-(--text-muted)">
 								<LuHistory className="text-4xl opacity-30" />
@@ -299,7 +378,12 @@ const applyResponse = (message: any) => {
 						) : (
 							<>
 							<MatchListHeader />
-							{entries.map((entry) => (
+							<div
+								aria-busy={pageLoading}
+								data-match-page={page}
+								className={`flex flex-col transition-opacity ${pageLoading ? "pointer-events-none opacity-50" : ""}`}
+							>
+							{sorted.map((entry) => (
 								<MatchCard
 									key={entry.matchId}
 									entry={entry}
@@ -325,6 +409,10 @@ const applyResponse = (message: any) => {
                                     onAiResult={text => setAiResults(previous => ({ ...previous, [entry.matchId]: text }))}
 								/>
 							))}
+							</div>
+							{sort !== "newest" && sort !== "oldest" && (
+								<p className="px-1 pt-1 text-[10px] text-(--text-muted)">{t("matches.sortPageHint")}</p>
+							)}
 							</>
 						)}
 					</SectionCard>

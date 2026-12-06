@@ -236,6 +236,7 @@ async fn login_xmpp(
     {
         Ok(result) => result,
         Err(error) => {
+            log::warn!("Direct XMPP login failed (generation={generation}): {error}");
             let _ = presence_signal_publisher().send(PresenceSignal::Disconnected { generation });
             return Err(error.into());
         }

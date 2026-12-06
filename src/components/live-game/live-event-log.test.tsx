@@ -13,7 +13,7 @@ if (!storage) {
     value: { getItem: () => null },
   });
 }
-const { LiveEventLog } = await import("./live-event-log");
+const { LiveEventLog, alliedLockEvents } = await import("./live-event-log");
 if (!storage) Reflect.deleteProperty(globalThis, "localStorage");
 
 void i18n.use(initReactI18next).init({
@@ -41,7 +41,8 @@ const agents = new Map([["agent", { name: "Jett", icon: "" }]]);
 
 describe("LiveEventLog", () => {
   const lockFor = (playerId: string): LiveGameEvent => ({ ...event, id: playerId, playerId });
-  const eventCount = (markup: string) => markup.match(/tabular-nums[^>]*>(\d+)<\/span>/)?.[1];
+  // The tab carries the count now; the panel shows one row per allied lock.
+  const eventCount = (markup: string) => String((markup.match(/<li\b/g) ?? []).length);
 
   test("excludes enemy and unknown locks from both pregame entries and count", () => {
     const players = [
@@ -92,7 +93,6 @@ describe("LiveEventLog", () => {
     expect(markup).toContain("Oneki#TW locked Jett");
     expect(markup).toContain(new Date(event.observedAt).toISOString());
     expect(markup).toContain('role="log"');
-    expect(markup).toContain('aria-expanded="true"');
   });
 
   test("keeps hidden players anonymous while allowing the local player", () => {
@@ -103,36 +103,41 @@ describe("LiveEventLog", () => {
     expect(self).toContain("Oneki#TW locked Jett");
   });
 
-  test("shows newest entries first without mutating snapshot history", () => {
-    const events = [event, { ...event, id: "new", observedAt: event.observedAt + 5_000, agentId: "raze" }];
+  test("lists locks in the order they happened without mutating snapshot history", () => {
+    // Given newest-first, the lock order still puts the first lock on top.
+    const events = [{ ...event, id: "new", observedAt: event.observedAt + 5_000, agentId: "raze" }, event];
     const catalog = new Map([...agents, ["raze", { name: "Raze", icon: "" }]]);
     const markup = renderToStaticMarkup(<LiveEventLog events={events} players={[player]} agents={catalog} />);
-    expect(markup.indexOf("locked Raze")).toBeLessThan(markup.indexOf("locked Jett"));
-    expect(events[0]).toBe(event);
+    expect(markup.indexOf("locked Jett")).toBeLessThan(markup.indexOf("locked Raze"));
+    expect(events[1]).toBe(event);
   });
 
-  test("opens as a full-height sidebar with the count in its header", () => {
+  test("times locks from the start of agent select and marks instalocks", () => {
+    const timed = [
+      { ...event, afterMs: 2_000, fast: true },
+      { ...event, id: "late", observedAt: event.observedAt + 20_000, agentId: "raze", afterMs: 22_000, fast: false },
+    ];
+    const catalog = new Map([...agents, ["raze", { name: "Raze", icon: "" }]]);
+    const markup = renderToStaticMarkup(<LiveEventLog events={timed} players={[player]} agents={catalog} />);
+    expect(markup).toContain("+2s");
+    expect(markup).toContain("+22s");
+    expect(markup).toContain('data-lock-fast="true"');
+    // An untimed lock keeps its clock time instead of a guess.
+    const untimed = renderToStaticMarkup(<LiveEventLog events={[event]} players={[player]} agents={agents} />);
+    expect(untimed).not.toContain('data-lock-fast');
+    expect(untimed).not.toMatch(/\+\d+s/);
+  });
+
+  test("is a tab panel list, not a sidebar", () => {
     const markup = renderToStaticMarkup(<LiveEventLog events={[event]} players={[player]} agents={agents} />);
-    expect(markup).toContain('data-live-events="expanded"');
-    expect(markup).toContain("w-72");
-    expect(markup).not.toContain("self-end");
+    expect(markup).toContain("data-live-events");
+    expect(markup).not.toContain("w-72");
+    expect(markup).not.toContain("aria-expanded");
   });
 
-  test("starts collapsed to a strip when the viewer collapsed it last time", () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: { getItem: () => "1", setItem: () => {} },
-    });
-    try {
-      const markup = renderToStaticMarkup(<LiveEventLog events={[event]} players={[player]} agents={agents} />);
-      expect(markup).toContain('data-live-events="collapsed"');
-      expect(markup).toContain('aria-expanded="false"');
-      expect(eventCount(markup)).toBe("1");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "localStorage", previous);
-      else Reflect.deleteProperty(globalThis, "localStorage");
-    }
+  test("counts only allied locks for the tab badge", () => {
+    const players = [player, { ...player, puuid: "enemy", teamId: "Enemy" }];
+    expect(alliedLockEvents([event, lockFor("enemy"), lockFor("missing")], players)).toHaveLength(1);
   });
 
   test("has a useful empty state before any locks are seen", () => {
