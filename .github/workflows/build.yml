@@ -14,6 +14,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Full history and tags, so the release notes can find the previous tag.
+          fetch-depth: 0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -51,6 +54,19 @@ jobs:
             exit 1
           }
 
+      # Release notes: release-notes/<tag>.md when one was written, otherwise
+      # the commits since the previous stable tag (scripts/release-notes.ts).
+      # The body also becomes the update notes in latest.json.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo "body<<RELEASE_NOTES_EOF"
+            bun scripts/release-notes.ts "${{ github.ref_name }}"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       # On a version tag → build, sign, and publish a GitHub Release.
       - name: Build & Publish
         id: publish
@@ -62,6 +78,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'ValoUtils ${{ github.ref_name }}'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
 
