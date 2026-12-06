@@ -384,6 +384,11 @@ dimmed while the next loads) and sorts the loaded page (`matches/match-sort.ts`:
 newest, oldest, best K/D, most kills, highest ACS, wins first; matches without
 loaded details or without two teams sort last; the choice is kept as
 `valoutils.matches.sort`). Stat sorts say they only sort the current page.
+A game-mode menu (`QUEUE_FILTERS`, kept as `valoutils.matches.queue`) filters the
+history on Riot's side: `match_list` takes `args: [start, count, queue]` and
+`get_match_history_in_queue` adds `&queue=<id>` (letters and digits only,
+`match_history_path`), so paging and the "of N" total count only that mode.
+Changing it goes back to the first page.
 
 Act Rank keeps border and crystal images in `src/assets/mmr` and resolves them
 with module-relative `new URL` so

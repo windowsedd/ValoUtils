@@ -1319,6 +1319,9 @@
 		"label": "曾經遇過：{{detail}}"
 	},
 	"matches": {
+		"modeFilter": "依遊戲模式篩選",
+		"allModes": "所有模式",
+		"noMatchesInMode": "這個模式還沒有對戰。",
 		"sortBy": "排序對戰",
 		"sort_newest": "最新優先",
 		"sort_oldest": "最舊優先",

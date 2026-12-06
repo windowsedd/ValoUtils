@@ -24,6 +24,19 @@ import { MATCH_SORTS, sortMatches, type MatchSort } from "./matches/match-sort";
 
 const PAGE_SIZE = 20;
 const SORT_STORAGE_KEY = "valoutils.matches.sort";
+const QUEUE_STORAGE_KEY = "valoutils.matches.queue";
+/** Game modes the history can be filtered to; "" is every mode. */
+const QUEUE_FILTERS = ["", "competitive", "unrated", "swiftplay", "spikerush", "deathmatch", "hurm", "ggteam", "premier"] as const;
+type QueueFilter = (typeof QUEUE_FILTERS)[number];
+
+const readStoredQueue = (): QueueFilter => {
+	try {
+		const stored = localStorage.getItem(QUEUE_STORAGE_KEY) ?? "";
+		return (QUEUE_FILTERS as readonly string[]).includes(stored) ? (stored as QueueFilter) : "";
+	} catch {
+		return "";
+	}
+};
 
 /** The last sort is a per-viewer convenience; storage may be unavailable. */
 const readStoredSort = (): MatchSort => {
@@ -232,6 +245,8 @@ const Matches = () => {
 	/** A page change in flight: the old page stays on screen, dimmed. */
 	const [pageLoading, setPageLoading] = useState(false);
 	const [sort, setSort] = useState<MatchSort>(readStoredSort);
+	/** Game mode filter; Riot filters the history, so paging counts only that mode. */
+	const [queue, setQueue] = useState<QueueFilter>(readStoredQueue);
 
 	const [aiResults, setAiResults] = useState<Record<string, string>>({});
 	const aiPendingRef = useRef(new Set<string>());
@@ -262,10 +277,10 @@ const applyResponse = (message: any) => {
 
 		let active = true;
 
-		invoke<any>("match_list", { args: [page * PAGE_SIZE, PAGE_SIZE] }).then(reply => { if (active) applyResponse(reply); }).catch(error => { if (active) applyResponse({ success: false, error: String(error) }); });
+		invoke<any>("match_list", { args: [page * PAGE_SIZE, PAGE_SIZE, queue] }).then(reply => { if (active) applyResponse(reply); }).catch(error => { if (active) applyResponse({ success: false, error: String(error) }); });
 
 		return () => { active = false; };
-}, [t, reloadKey, page]);
+}, [t, reloadKey, page, queue]);
 
 	useEffect(() => {
 		const ids = entries.map((e) => e.matchId).filter(Boolean);
@@ -278,6 +293,18 @@ const applyResponse = (message: any) => {
 		setPageLoading(true);
 		setPage(next);
 		invoke("analytics_track", { args: ["matches:page", JSON.stringify({ page: next })] }).catch(() => {});
+	};
+	const chooseQueue = (next: QueueFilter) => {
+		if (next === queue) return;
+		setPageLoading(true);
+		setPage(0);
+		setQueue(next);
+		try {
+			localStorage.setItem(QUEUE_STORAGE_KEY, next);
+		} catch {
+			/* Remembering the filter is a convenience. */
+		}
+		invoke("analytics_track", { args: ["matches:queue", JSON.stringify({ queue: next || "all" })] }).catch(() => {});
 	};
 	const chooseSort = (next: MatchSort) => {
 		setSort(next);
@@ -337,6 +364,14 @@ const applyResponse = (message: any) => {
 						right={
 							<div className="flex items-center gap-2">
 								<SelectMenu
+									ariaLabel={t("matches.modeFilter")}
+									value={queue}
+									onChange={chooseQueue}
+									disabled={pageLoading}
+									className="h-8 min-w-32 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary) outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]"
+									options={QUEUE_FILTERS.map((option) => ({ value: option, label: option ? queueLabel(option) : t("matches.allModes") }))}
+								/>
+								<SelectMenu
 									ariaLabel={t("matches.sortBy")}
 									value={sort}
 									onChange={chooseSort}
@@ -373,7 +408,7 @@ const applyResponse = (message: any) => {
 						{entries.length === 0 ? (
 							<div className="flex flex-col items-center justify-center gap-2 py-10 text-(--text-muted)">
 								<LuHistory className="text-4xl opacity-30" />
-								<p className="text-sm">{t("matches.noMatches")}</p>
+								<p className="text-sm">{queue ? t("matches.noMatchesInMode") : t("matches.noMatches")}</p>
 							</div>
 						) : (
 							<>
