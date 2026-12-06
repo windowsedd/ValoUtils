@@ -663,10 +663,13 @@ Match details, Live Game history and MCP reopen matches after a restart with no 
 request. Bump `FORMAT_VERSION` when `reduce_match` / `reduce_timeline` output changes:
 older rows are then ignored and refetched. It is only a cache: any database error is
 logged and the app falls back to memory. Settings -> Advanced -> Match database
-(`MatchDbSettings`) shows counts, size and path, and runs `match_db_check`
-(`PRAGMA integrity_check`), `match_db_repair` (REINDEX/VACUUM/ANALYZE when healthy;
-otherwise moves the file aside as `matches.db.broken-<ms>` and starts an empty one)
-and `match_db_clear`.
+(`MatchDbSettings`) shows counts (including `otherMatches`, cached matches where the
+row's `owner` didn't play — e.g. opened from another player's profile), size and path,
+and runs `match_db_check` (`PRAGMA integrity_check`), `match_db_repair`
+(REINDEX/VACUUM/ANALYZE when healthy; otherwise moves the file aside as
+`matches.db.broken-<ms>` and starts an empty one), `match_db_clear_others` (deletes
+only matches the account didn't play in and their unreferenced timelines, both on disk
+and in memory) and `match_db_clear`.
 
 ### Scoreboard duels
 

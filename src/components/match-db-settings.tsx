@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LuCopy, LuDatabase, LuEraser, LuShieldCheck, LuWrench } from "react-icons/lu";
+import { LuCopy, LuDatabase, LuEraser, LuShieldCheck, LuUserX, LuWrench } from "react-icons/lu";
 import { reportIpcError } from "@/util/ipc";
 import { toast } from "@/util/toast";
 
@@ -11,13 +11,22 @@ type DbStatus = {
 	path?: string;
 	sizeBytes?: number;
 	matches?: number;
+	otherMatches?: number;
 	timelines?: number;
 	accounts?: number;
 	keepDays?: number;
 	error?: string;
 };
 type CheckResult = { success: boolean; ok?: boolean; problems?: string[] };
-type ActionReply = { success: boolean; action?: "optimized" | "rebuilt"; backup?: string | null; error?: string };
+type ActionReply = {
+	success: boolean;
+	action?: "optimized" | "rebuilt";
+	backup?: string | null;
+	removedMatches?: number;
+	removedTimelines?: number;
+	error?: string;
+};
+type ActionKind = "check" | "repair" | "clearOthers" | "clear";
 
 const buttonClass =
 	"flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-primary) transition-colors hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-3.5";
@@ -51,7 +60,7 @@ export const MatchDbSettings = () => {
 	const { t } = useTranslation();
 	const [status, setStatus] = useState<DbStatus | null>(null);
 	const [check, setCheck] = useState<CheckResult | null>(null);
-	const [busy, setBusy] = useState<"check" | "repair" | "clear" | null>(null);
+	const [busy, setBusy] = useState<ActionKind | null>(null);
 
 	const refresh = useCallback(() => {
 		invoke<DbStatus>("match_db_status")
@@ -61,22 +70,32 @@ export const MatchDbSettings = () => {
 
 	useEffect(refresh, [refresh]);
 
-	const run = async (kind: "check" | "repair" | "clear") => {
+	const run = async (kind: ActionKind) => {
 		setBusy(kind);
 		invoke("analytics_track", { args: [`match_db:${kind}`] }).catch(reportIpcError);
 		try {
 			if (kind === "check") {
 				setCheck(await invoke<CheckResult>("match_db_check"));
 			} else {
-				const reply = await invoke<ActionReply>(kind === "repair" ? "match_db_repair" : "match_db_clear");
+				const command =
+					kind === "repair"
+						? "match_db_repair"
+						: kind === "clearOthers"
+							? "match_db_clear_others"
+							: "match_db_clear";
+				const reply = await invoke<ActionReply>(command);
 				if (!reply.success) throw new Error(reply.error || t("settings.matchDbFailed"));
 				setCheck(null);
 				toast.success(
 					kind === "clear"
 						? t("settings.matchDbCleared")
-						: reply.action === "rebuilt"
-							? t("settings.matchDbRebuilt")
-							: t("settings.matchDbOptimized"),
+						: kind === "clearOthers"
+							? (reply.removedMatches ?? 0) > 0
+								? t("settings.matchDbClearedOthers", { matches: reply.removedMatches ?? 0 })
+								: t("settings.matchDbClearedOthersNone")
+							: reply.action === "rebuilt"
+								? t("settings.matchDbRebuilt")
+								: t("settings.matchDbOptimized"),
 				);
 			}
 		} catch (error) {
@@ -88,6 +107,12 @@ export const MatchDbSettings = () => {
 	};
 
 	const available = status?.available === true;
+	const otherMatches = status?.otherMatches ?? 0;
+	const otherMatchesDescription = !available
+		? t("settings.matchDbClearOthersDesc")
+		: otherMatches > 0
+			? t("settings.matchDbClearOthersDescCount", { count: otherMatches })
+			: t("settings.matchDbClearOthersEmpty");
 	const summary = !status
 		? t("settings.matchDbLoading")
 		: available
@@ -151,6 +176,17 @@ export const MatchDbSettings = () => {
 				<button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run("repair")}>
 					<LuWrench aria-hidden="true" />
 					{busy === "repair" ? t("settings.matchDbWorking") : t("settings.matchDbRepairButton")}
+				</button>
+			</Row>
+			<Row icon={<LuUserX />} label={t("settings.matchDbClearOthers")} description={otherMatchesDescription}>
+				<button
+					type="button"
+					className={buttonClass}
+					disabled={busy !== null || !available || otherMatches === 0}
+					onClick={() => run("clearOthers")}
+				>
+					<LuUserX aria-hidden="true" />
+					{busy === "clearOthers" ? t("settings.matchDbWorking") : t("settings.matchDbClearOthersButton")}
 				</button>
 			</Row>
 			<Row icon={<LuEraser />} label={t("settings.matchDbClear")} description={t("settings.matchDbClearDesc")}>

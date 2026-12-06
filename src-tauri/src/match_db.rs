@@ -12,7 +12,10 @@
 //! [`check`], [`repair`] and [`clear`].
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Value};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -99,7 +102,7 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
 
 /// Runs `work` on the shared connection, opening it on first use. `None` when
 /// the database can't be used; the caller then behaves as if nothing was saved.
-fn with_db<T>(work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T> {
+fn with_db<T>(work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Option<T> {
     let mut guard = state().lock().unwrap_or_else(PoisonError::into_inner);
     if !guard.tried {
         guard.tried = true;
@@ -119,7 +122,7 @@ fn with_db<T>(work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T
             }
         }
     }
-    let conn = guard.conn.as_ref()?;
+    let conn = guard.conn.as_mut()?;
     match work(conn) {
         Ok(value) => Some(value),
         Err(error) => {
@@ -127,6 +130,123 @@ fn with_db<T>(work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T
             None
         }
     }
+}
+
+#[derive(Deserialize)]
+struct MatchPlayersOnly<'a> {
+    #[serde(borrow)]
+    players: Option<Vec<PlayerRef<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct PlayerRef<'a> {
+    #[serde(default, borrow)]
+    subject: Cow<'a, str>,
+    #[serde(default, rename = "isSelf")]
+    is_self: bool,
+}
+
+/// Whether `owner` played in the match encoded in `data`. Rows saved while
+/// viewing another player's profile have `owner` set to the viewer, but no
+/// player matching `owner` (or `isSelf: true`). Unparseable or player-less
+/// rows are treated as own so cleanup never hides corruption.
+fn is_own_match_json(owner: &str, data: &str) -> bool {
+    let Ok(parsed) = serde_json::from_str::<MatchPlayersOnly<'_>>(data) else {
+        return true;
+    };
+    let Some(players) = parsed.players else {
+        return true;
+    };
+    players
+        .iter()
+        .any(|player| player.is_self || player.subject.eq_ignore_ascii_case(owner))
+}
+
+/// Same check as [`is_own_match_json`], for in-memory [`Value`] scoreboards.
+pub fn is_own_match_value(owner: &str, scoreboard: &Value) -> bool {
+    let Some(players) = scoreboard.get("players").and_then(Value::as_array) else {
+        return true;
+    };
+    players.iter().any(|player| {
+        player.get("isSelf").and_then(Value::as_bool) == Some(true)
+            || player
+                .get("subject")
+                .and_then(Value::as_str)
+                .is_some_and(|subject| subject.eq_ignore_ascii_case(owner))
+    })
+}
+
+/// Cached matches whose `owner` did not play in the match (e.g. opened from
+/// another player's profile).
+fn count_other_matches(conn: &Connection) -> rusqlite::Result<i64> {
+    let mut statement = conn.prepare("SELECT owner, data FROM matches")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut count = 0_i64;
+    for row in rows {
+        let (owner, data) = row?;
+        if !is_own_match_json(&owner, &data) {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// Deletes every row in `matches` where `owner` did not play, plus any
+/// timeline only referenced by those removed matches, then compacts the file.
+fn clear_other_players_in(conn: &mut Connection) -> rusqlite::Result<(usize, Vec<String>)> {
+    let to_remove: Vec<(String, String)> = {
+        let mut statement = conn.prepare("SELECT owner, match_id, data FROM matches")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut pending = Vec::new();
+        for row in rows {
+            let (owner, match_id, data) = row?;
+            if !is_own_match_json(&owner, &data) {
+                pending.push((owner, match_id));
+            }
+        }
+        pending
+    };
+    if to_remove.is_empty() {
+        return Ok((0, Vec::new()));
+    }
+
+    let mut removed_matches = 0_usize;
+    let mut removed_timelines = Vec::new();
+    {
+        let tx = conn.transaction()?;
+        let mut candidate_match_ids = BTreeSet::new();
+        {
+            let mut delete_match =
+                tx.prepare("DELETE FROM matches WHERE owner = ?1 AND match_id = ?2")?;
+            for (owner, match_id) in &to_remove {
+                removed_matches += delete_match.execute(params![owner, match_id])?;
+                candidate_match_ids.insert(match_id.as_str());
+            }
+        }
+        {
+            let mut delete_timeline = tx.prepare(
+                "DELETE FROM timelines
+                 WHERE match_id = ?1
+                   AND NOT EXISTS (SELECT 1 FROM matches WHERE match_id = ?1)",
+            )?;
+            for match_id in candidate_match_ids {
+                if delete_timeline.execute(params![match_id])? > 0 {
+                    removed_timelines.push(match_id.to_owned());
+                }
+            }
+        }
+        tx.commit()?;
+    }
+    conn.execute_batch("VACUUM;")?;
+    Ok((removed_matches, removed_timelines))
 }
 
 fn key(value: &str) -> String {
@@ -231,6 +351,7 @@ pub fn status() -> Value {
         let count = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0));
         Ok((
             count("SELECT COUNT(*) FROM matches")?,
+            count_other_matches(conn)?,
             count("SELECT COUNT(*) FROM timelines")?,
             count("SELECT COUNT(DISTINCT owner) FROM matches")?,
             conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
@@ -238,12 +359,13 @@ pub fn status() -> Value {
     });
     let open_error = state().lock().unwrap_or_else(PoisonError::into_inner).open_error.clone();
     match counts {
-        Some((matches, timelines, accounts, schema)) => json!({
+        Some((matches, other_matches, timelines, accounts, schema)) => json!({
             "success": true,
             "available": true,
             "path": path.display().to_string(),
             "sizeBytes": size_on_disk(&path),
             "matches": matches,
+            "otherMatches": other_matches,
             "timelines": timelines,
             "accounts": accounts,
             "schemaVersion": schema,
@@ -321,6 +443,44 @@ pub fn repair() -> Value {
             guard.tried = true;
             json!({ "success": false, "error": format!("Could not create a new database: {error}") })
         }
+    }
+}
+
+/// Result of [`clear_other_players`]: the IPC reply plus the lowercased match
+/// ids whose timelines were removed so in-memory caches can drop them too.
+pub struct ClearOthersOutcome {
+    pub reply: Value,
+    pub removed_timeline_ids: Vec<String>,
+}
+
+impl ClearOthersOutcome {
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            reply: json!({ "success": false, "error": message.into() }),
+            removed_timeline_ids: Vec::new(),
+        }
+    }
+}
+
+/// Deletes saved matches where the account didn't play (and their unreferenced
+/// timelines), leaving every account's own matches intact.
+pub fn clear_other_players() -> ClearOthersOutcome {
+    match with_db(clear_other_players_in) {
+        Some((removed_matches, removed_timeline_ids)) => {
+            log::info!(
+                "Match database: cleared {removed_matches} other players' matches and {} timelines",
+                removed_timeline_ids.len()
+            );
+            ClearOthersOutcome {
+                reply: json!({
+                    "success": true,
+                    "removedMatches": removed_matches,
+                    "removedTimelines": removed_timeline_ids.len(),
+                }),
+                removed_timeline_ids,
+            }
+        }
+        None => ClearOthersOutcome::error("The match database could not be opened. Try Repair."),
     }
 }
 
@@ -417,6 +577,90 @@ mod tests {
         let (path, conn) = temp_db("check");
         let result: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0)).expect("check");
         assert_eq!(result, "ok");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn is_own_match_checks_self_flag_and_owner_subject() {
+        let own_flag = r#"{"players":[{"subject":"someone","isSelf":true}]}"#;
+        let own_subject = r#"{"players":[{"subject":"ME-1","isSelf":false}]}"#;
+        let other = r#"{"players":[{"subject":"friend-1","isSelf":false}]}"#;
+        let no_players = r#"{"matchId":"m1"}"#;
+        assert!(is_own_match_json("me-1", own_flag));
+        assert!(is_own_match_json("me-1", own_subject));
+        assert!(!is_own_match_json("me-1", other));
+        assert!(is_own_match_json("me-1", no_players));
+        assert!(is_own_match_json("me-1", "not-json"));
+
+        assert!(is_own_match_value("me-1", &json!({ "players": [{ "subject": "ME-1", "isSelf": false }] })));
+        assert!(!is_own_match_value("me-1", &json!({ "players": [{ "subject": "other", "isSelf": false }] })));
+    }
+
+    #[test]
+    fn clear_other_players_keeps_own_matches_and_shared_timelines() {
+        let (path, mut conn) = temp_db("clear-others");
+        let insert_match = |conn: &Connection, owner: &str, id: &str, data: &str| {
+            conn.execute(
+                "INSERT INTO matches (owner, match_id, start_millis, format, saved_at, data) VALUES (?1, ?2, 100, 1, 100, ?3)",
+                params![owner, id, data],
+            )
+            .expect("insert match");
+        };
+        let insert_timeline = |conn: &Connection, id: &str| {
+            conn.execute(
+                "INSERT INTO timelines (match_id, format, saved_at, data) VALUES (?1, 1, 100, '{}')",
+                params![id],
+            )
+            .expect("insert timeline");
+        };
+
+        let own = r#"{"players":[{"subject":"me","isSelf":true},{"subject":"friend","isSelf":false}]}"#;
+        let other = r#"{"players":[{"subject":"friend","isSelf":false}]}"#;
+        let alt_own = r#"{"players":[{"subject":"alt","isSelf":true}]}"#;
+        let alt_viewed_by_me = r#"{"players":[{"subject":"alt","isSelf":false}]}"#;
+
+        insert_match(&conn, "me", "m-own", own);
+        insert_timeline(&conn, "m-own");
+        insert_match(&conn, "me", "m-other", other);
+        insert_timeline(&conn, "m-other");
+        insert_match(&conn, "alt", "m-alt", alt_own);
+        insert_match(&conn, "me", "m-alt", alt_viewed_by_me);
+        insert_timeline(&conn, "m-alt");
+
+        assert_eq!(count_other_matches(&conn).expect("count"), 2);
+
+        let (removed_matches, removed_timelines) = clear_other_players_in(&mut conn).expect("clear others");
+        assert_eq!(removed_matches, 2);
+        assert_eq!(removed_timelines, vec!["m-other"]);
+        assert_eq!(count_other_matches(&conn).expect("count after"), 0);
+
+        let remaining_matches: Vec<(String, String)> = conn
+            .prepare("SELECT owner, match_id FROM matches ORDER BY owner, match_id")
+            .expect("prepare")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("query")
+            .collect::<rusqlite::Result<_>>()
+            .expect("rows");
+        assert_eq!(
+            remaining_matches,
+            vec![("alt".into(), "m-alt".into()), ("me".into(), "m-own".into())]
+        );
+
+        let remaining_timelines: Vec<String> = conn
+            .prepare("SELECT match_id FROM timelines ORDER BY match_id")
+            .expect("prepare")
+            .query_map([], |row| row.get(0))
+            .expect("query")
+            .collect::<rusqlite::Result<_>>()
+            .expect("rows");
+        assert_eq!(remaining_timelines, vec!["m-alt", "m-own"]);
+
+        // Running again is a no-op.
+        let (again_matches, again_timelines) = clear_other_players_in(&mut conn).expect("clear again");
+        assert_eq!(again_matches, 0);
+        assert!(again_timelines.is_empty());
+
         drop(conn);
         let _ = std::fs::remove_file(path);
     }
