@@ -24,6 +24,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Full history and tags, so the release notes can find the previous tag.
+          fetch-depth: 0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -62,6 +65,19 @@ jobs:
           Write-Host "Beta version: $version"
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      # Release notes: release-notes/<tag>.md when one was written, otherwise
+      # the commits since the previous stable tag (scripts/release-notes.ts).
+      # The body also becomes the update notes in latest.json.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo "body<<RELEASE_NOTES_EOF"
+            bun scripts/release-notes.ts --beta "${{ github.sha }}"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Remove the previous beta release
         shell: pwsh
         env:
@@ -81,7 +97,7 @@ jobs:
         with:
           tagName: beta
           releaseName: 'ValoUtils ${{ steps.version.outputs.version }} (beta)'
-          releaseBody: 'Beta build from ${{ github.sha }}. Turn on Settings → Application → Beta updates to receive these automatically.'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseCommitish: ${{ github.sha }}
           # Published, not a draft: a draft's latest.json 404s for the updater.
           releaseDraft: false
