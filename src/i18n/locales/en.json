@@ -1333,6 +1333,9 @@
     "label": "Played before: {{detail}}"
   },
   "matches": {
+    "modeFilter": "Filter by game mode",
+    "allModes": "All modes",
+    "noMatchesInMode": "No matches in this mode yet.",
     "sortBy": "Sort matches",
     "sort_newest": "Newest first",
     "sort_oldest": "Oldest first",

@@ -268,6 +268,16 @@ pub struct RiotApiClient {
     entitlement_token: String,
 }
 
+/// The match-history path, with `&queue=` only for a plain queue id (letters
+/// and digits), so nothing else can be smuggled into the query.
+pub(crate) fn match_history_path(puuid: &str, start_index: u32, end_index: u32, queue: Option<&str>) -> String {
+    let queue = queue
+        .filter(|queue| !queue.is_empty() && queue.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(|queue| format!("&queue={queue}"))
+        .unwrap_or_default();
+    format!("/match-history/v1/history/{puuid}?startIndex={start_index}&endIndex={end_index}{queue}")
+}
+
 impl RiotApiClient {
     fn base_url(&self, target: &Target) -> String {
         match target {
@@ -532,15 +542,21 @@ impl RiotApiClient {
         start_index: u32,
         end_index: u32,
     ) -> Result<Value, String> {
-        self.request(
-            Target::Pd,
-            reqwest::Method::GET,
-            &format!(
-                "/match-history/v1/history/{puuid}?startIndex={start_index}&endIndex={end_index}"
-            ),
-            None,
-        )
-        .await
+        self.get_match_history_in_queue(puuid, start_index, end_index, None).await
+    }
+
+    /// [`get_match_history`](Self::get_match_history) for one queue
+    /// (`competitive`, `deathmatch`, ...): Riot filters, so `Total` and the
+    /// page indexes count only that queue.
+    pub async fn get_match_history_in_queue(
+        &self,
+        puuid: &str,
+        start_index: u32,
+        end_index: u32,
+        queue: Option<&str>,
+    ) -> Result<Value, String> {
+        self.request(Target::Pd, reqwest::Method::GET, &match_history_path(puuid, start_index, end_index, queue), None)
+            .await
     }
     pub async fn get_match_details(&self, match_id: &str) -> Result<Value, String> {
         self.request(
@@ -831,6 +847,14 @@ pub async fn create_api(state: &RiotState) -> Result<RiotApiClient, RiotError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn match_history_path_filters_by_a_plain_queue_only() {
+        assert_eq!(match_history_path("p", 0, 20, None), "/match-history/v1/history/p?startIndex=0&endIndex=20");
+        assert_eq!(match_history_path("p", 20, 40, Some("deathmatch")), "/match-history/v1/history/p?startIndex=20&endIndex=40&queue=deathmatch");
+        assert_eq!(match_history_path("p", 0, 20, Some("")), "/match-history/v1/history/p?startIndex=0&endIndex=20");
+        assert_eq!(match_history_path("p", 0, 20, Some("x&endIndex=999")), "/match-history/v1/history/p?startIndex=0&endIndex=20");
+    }
 
     #[test]
     fn builds_the_regional_competitive_leaderboard_path() {

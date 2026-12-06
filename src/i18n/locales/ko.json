@@ -1317,6 +1317,9 @@
     "label": "함께 플레이한 기록: {{detail}}"
   },
   "matches": {
+    "modeFilter": "게임 모드로 거르기",
+    "allModes": "모든 모드",
+    "noMatchesInMode": "이 모드의 매치가 아직 없습니다.",
     "sortBy": "매치 정렬",
     "sort_newest": "최신순",
     "sort_oldest": "오래된순",

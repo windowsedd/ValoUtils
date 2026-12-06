@@ -568,13 +568,19 @@ fn reduce_timeline(details: &Value) -> Value {
 pub async fn match_list(args: Vec<Value>, riot: State<'_, RiotState>) -> Result<Value, ()> {
     let start = arg_u32(&args, 0).unwrap_or(0);
     let count = arg_u32(&args, 1).unwrap_or(20).clamp(1, 25);
+    // Optional game-mode filter (`competitive`, `deathmatch`, ...); empty = all.
+    let queue = arg(&args, 2).map(|queue| queue.trim().to_ascii_lowercase()).filter(|queue| !queue.is_empty());
 
     let result: Result<Value, RiotError> = async {
-        let history = api::with_api(&riot, |api| async move {
-            let history = api
-                .get_match_history(&api.puuid, start, start + count)
-                .await?;
-            Ok((history, api.puuid.clone()))
+        // `with_api` may call this twice (an auth retry), so each call gets its own copy.
+        let history = api::with_api(&riot, |api| {
+            let queue = queue.clone();
+            async move {
+                let history = api
+                    .get_match_history_in_queue(&api.puuid, start, start + count, queue.as_deref())
+                    .await?;
+                Ok((history, api.puuid.clone()))
+            }
         })
         .await?;
         let (history, puuid) = history;
