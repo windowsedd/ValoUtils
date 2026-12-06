@@ -985,6 +985,8 @@
     }
   },
   "about": {
+    "switchToStable": "안정 버전으로 전환",
+    "switchToStableHint": "베타 업데이트를 끄고 현재 안정 버전을 바로 설치합니다. 더 낮은 버전이어도 설치됩니다.",
     "releaseNotes": "릴리스 노트",
     "channel": "업데이트 채널",
     "channelStable": "안정",

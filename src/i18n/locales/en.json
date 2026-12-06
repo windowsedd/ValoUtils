@@ -1001,6 +1001,8 @@
     }
   },
   "about": {
+    "switchToStable": "Switch to stable",
+    "switchToStableHint": "Turns Beta updates off and installs the current stable release now, even if it is an older version.",
     "releaseNotes": "Release notes",
     "channel": "Update channel",
     "channelStable": "Stable",
