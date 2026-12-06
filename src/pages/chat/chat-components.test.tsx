@@ -150,6 +150,47 @@ describe("Chat components", () => {
 		expect(markup).toContain('aria-current="true"');
 	});
 
+	test("conversation list renders match mode, map, live score and custom status", () => {
+		const maps = new Map([
+			["/game/maps/ascent/ascent", { name: "Ascent", icon: "", splash: "" }],
+		]);
+		const markup = renderToStaticMarkup(
+			<ChatConversationList
+				conversations={[
+					{
+						cid: "friend-cid",
+						title: "SULAGE#Slug",
+						participantPuuid: "friend",
+						statusKey: "inMatch",
+						queueId: "competitive",
+						matchMap: "/Game/Maps/Ascent/Ascent",
+						allyScore: 7,
+						enemyScore: 5,
+						statusMessage: "LF1 next",
+						unreadCount: 0,
+						latestTime: 2000,
+						messages: [],
+					},
+				]}
+				selectedCid={null}
+				statusLabels={statusLabels}
+				maps={maps}
+				search=""
+				searchLabel="Search conversations"
+				emptyLabel="No conversations"
+				markAsReadLabel="Mark as read"
+				onSearchChange={() => {}}
+				onSelect={() => {}}
+				onMarkRead={() => {}}
+			/>,
+		);
+		expect(markup).toContain("Competitive · Ascent");
+		expect(markup).toContain('data-match-score=""');
+		expect(markup).toContain("7–5");
+		expect(markup).toContain('data-custom-status=""');
+		expect(markup).toContain("LF1 next");
+	});
+
 	test("thread renders messages chronologically without developer data", () => {
 		const markup = renderToStaticMarkup(
 			<ChatThread

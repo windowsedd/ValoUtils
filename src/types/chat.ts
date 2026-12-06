@@ -55,6 +55,9 @@ export type ChatFriend = {
   sessionLoopState: string;
   product: string;
   queueId: string;
+  matchMap?: string;
+  allyScore?: number | null;
+  enemyScore?: number | null;
   partyId: string;
   partySize: number | null;
   maxPartySize: number | null;

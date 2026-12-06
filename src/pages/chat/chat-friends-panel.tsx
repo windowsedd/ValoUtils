@@ -1,10 +1,22 @@
 import { PlayerCardAvatar } from "./player-card-avatar";
 import { FriendIdentity } from "@/components/friends/friend-identity";
 import type { ChatFriend } from "@/types/chat";
+import type { MapAsset } from "@/util/valorant-assets";
 import { useEffect, useRef } from "react";
 import { FaComment, FaSignInAlt, FaTimes, FaUserPlus, FaUsers } from "react-icons/fa";
-import { resolveFriendGameStatus } from "./chat-model";
+import type { FriendStatusLabels } from "./chat-conversation-list";
+import {
+	formatFriendStatus,
+	resolveFriendGameStatus,
+	type FriendStatusScore,
+} from "./chat-model";
 import { ChatListSkeleton } from "./chat-skeleton";
+
+const scoreToneClass: Record<FriendStatusScore["tone"], string> = {
+	pos: "text-(--signal-pos)",
+	neg: "text-(--signal-neg)",
+	neutral: "text-(--text-secondary)",
+};
 
 type FriendsPanelLabels = {
 	title: string;
@@ -31,6 +43,8 @@ type ChatFriendsPanelProps = {
 	selectedFriendPuuid: string | null;
 	pendingFriendPuuid: string | null;
 	labels: FriendsPanelLabels;
+	statusLabels?: FriendStatusLabels;
+	maps?: Map<string, MapAsset> | null;
 	canChat: (friend: ChatFriend) => boolean;
 	canInvite: (friend: ChatFriend) => boolean;
 	canJoin: (friend: ChatFriend) => boolean;
@@ -115,6 +129,8 @@ const FriendsPanelContent = ({
 	selectedFriendPuuid,
 	pendingFriendPuuid,
 	labels,
+	statusLabels,
+	maps,
 	canChat,
 	canInvite,
 	canJoin,
@@ -164,13 +180,28 @@ const FriendsPanelContent = ({
 						const selected = selectedFriendPuuid === friend.puuid;
 						const statusKey = resolveFriendGameStatus(friend);
 						const syncing = statusKey === "checking" || statusKey === "reconnecting";
-						const statusLabel =
-							statusKey === "checking"
-								? labels.checking
-								: statusKey === "reconnecting"
-									? labels.reconnecting
-									: friend.statusMessage ||
-										(friend.isOnline ? labels.online : labels.offline);
+						const resolvedLabels: FriendStatusLabels = statusLabels ?? {
+							offline: labels.offline,
+							checking: labels.checking,
+							reconnecting: labels.reconnecting,
+							inMatch: labels.online,
+							agentSelect: labels.online,
+							inLobby: labels.online,
+							away: labels.online,
+							online: labels.online,
+						};
+						const status = formatFriendStatus(
+							{
+								statusKey,
+								statusMessage: friend.statusMessage,
+								queueId: friend.queueId,
+								matchMap: friend.matchMap,
+								allyScore: friend.allyScore,
+								enemyScore: friend.enemyScore,
+							},
+							resolvedLabels,
+							maps,
+						);
 						return (
 							<li key={friend.puuid} className="mb-0.5 p-1">
 								<button
@@ -189,13 +220,35 @@ const FriendsPanelContent = ({
 										/>
 										<span
 											className={`absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-(--sidebar) ${syncing ? "bg-(--signal-warn)" : friend.isOnline ? "bg-(--signal-pos)" : "bg-(--ink-faint)"}`}
-											aria-label={statusLabel}
+											aria-label={status.fullText}
 										/>
 									</span>
 									<span className="min-w-0 flex-1">
 										<FriendIdentity person={friend} showNote />
-										<span className="block truncate text-[11px] text-(--ink-faint)">
-											{statusLabel}
+										<span
+											title={status.fullText}
+											className="flex min-w-0 items-center gap-1 text-[11px] text-(--ink-faint)"
+										>
+											<span className="truncate">{status.text}</span>
+											{status.score && (
+												<>
+													<span aria-hidden="true" className="shrink-0">·</span>
+													<span
+														data-match-score=""
+														className={`shrink-0 font-semibold tabular-nums ${scoreToneClass[status.score.tone]}`}
+													>
+														{status.score.ally}–{status.score.enemy}
+													</span>
+												</>
+											)}
+											{status.customStatus && (
+												<>
+													<span aria-hidden="true" className="shrink-0">·</span>
+													<span data-custom-status="" className="min-w-0 truncate">
+														{status.customStatus}
+													</span>
+												</>
+											)}
 										</span>
 									</span>
 								</button>

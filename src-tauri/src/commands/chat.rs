@@ -833,8 +833,6 @@ fn normalize_friends(
                 live_resource.map(|resource| resource.status_message.as_str()),
                 presence.get("statusMessage").and_then(|v| v.as_str()),
                 presence.get("status_message").and_then(|v| v.as_str()),
-                party.get("sessionLoopState").and_then(|v| v.as_str()),
-                party.get("state").and_then(|v| v.as_str()),
             ]);
             let product = pick_string([
                 live_resource.map(|resource| resource.product.as_str()),
@@ -842,10 +840,24 @@ fn normalize_friends(
                 presence.get("Product").and_then(|value| value.as_str()),
             ]);
             let queue_id = pick_string([
+                match_data.get("queueId").and_then(|v| v.as_str()),
+                priv_val.get("queueId").and_then(|v| v.as_str()),
                 party.get("queueId").and_then(|v| v.as_str()),
                 party.get("queueID").and_then(|v| v.as_str()),
                 party.get("queue").and_then(|v| v.as_str()),
             ]);
+            let match_map = pick_string([
+                match_data.get("matchMap").and_then(|v| v.as_str()),
+                priv_val.get("matchMap").and_then(|v| v.as_str()),
+            ]);
+            let ally_score = party
+                .get("partyOwnerMatchScoreAllyTeam")
+                .or_else(|| priv_val.get("partyOwnerMatchScoreAllyTeam"))
+                .and_then(Value::as_i64);
+            let enemy_score = party
+                .get("partyOwnerMatchScoreEnemyTeam")
+                .or_else(|| priv_val.get("partyOwnerMatchScoreEnemyTeam"))
+                .and_then(Value::as_i64);
             let party_id = pick_string([
                 party.get("partyId").and_then(|v| v.as_str()),
                 priv_val.get("partyId").and_then(|v| v.as_str()),
@@ -876,6 +888,9 @@ fn normalize_friends(
                 "sessionLoopState": session_loop_state,
                 "product": product,
                 "queueId": queue_id,
+                "matchMap": match_map,
+                "allyScore": ally_score,
+                "enemyScore": enemy_score,
                 "partyId": party_id,
                 "partySize": party_size,
                 "maxPartySize": max_party_size,
@@ -2563,5 +2578,51 @@ mod tests {
         );
 
         assert_eq!(result[0]["sessionLoopState"], "MENUS");
+    }
+
+    #[test]
+    fn normalizes_match_map_queue_scores_and_custom_status_message() {
+        let mut resource = live_resource("friend", "valorant", "INGAME");
+        resource.status_message = "LF1 after this".into();
+        resource.private = json!({
+            "matchPresenceData": {
+                "sessionLoopState": "INGAME",
+                "queueId": "competitive",
+                "matchMap": "/Game/Maps/Ascent/Ascent"
+            },
+            "partyPresenceData": {
+                "partyOwnerMatchScoreAllyTeam": 9,
+                "partyOwnerMatchScoreEnemyTeam": 4,
+                "partySize": 2,
+                "maxPartySize": 5
+            }
+        });
+        let result = normalize_friends(
+            &[json!({ "puuid": "friend", "game_name": "Friend" })],
+            &[],
+            &chat_presence_snapshot(xmpp::presence::PresenceSyncState::Ready, vec![resource]),
+        );
+
+        assert_eq!(result[0]["queueId"], "competitive");
+        assert_eq!(result[0]["matchMap"], "/Game/Maps/Ascent/Ascent");
+        assert_eq!(result[0]["allyScore"], 9);
+        assert_eq!(result[0]["enemyScore"], 4);
+        assert_eq!(result[0]["statusMessage"], "LF1 after this");
+    }
+
+    #[test]
+    fn does_not_use_raw_session_loop_state_as_custom_status_message() {
+        let mut resource = live_resource("friend", "valorant", "INGAME");
+        resource.private = json!({
+            "matchPresenceData": { "sessionLoopState": "INGAME" },
+            "partyPresenceData": { "sessionLoopState": "INGAME", "state": "DEFAULT" }
+        });
+        let result = normalize_friends(
+            &[json!({ "puuid": "friend", "game_name": "Friend" })],
+            &[],
+            &chat_presence_snapshot(xmpp::presence::PresenceSyncState::Ready, vec![resource]),
+        );
+
+        assert_eq!(result[0]["statusMessage"], "");
     }
 }

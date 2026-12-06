@@ -8,6 +8,9 @@ import type {
   ChatRooms,
   ChatRound,
 } from "@/types/chat";
+import type { MapAsset } from "@/util/valorant-assets";
+import { mapName } from "@/util/valorant-maps";
+import { queueLabel } from "@/util/valorant-queues";
 
 export type FriendConversation = {
   cid: string;
@@ -15,6 +18,11 @@ export type FriendConversation = {
   participantPuuid: string;
   playerCardId?: string;
   statusKey: FriendGameStatus;
+  statusMessage?: string;
+  queueId?: string;
+  matchMap?: string;
+  allyScore?: number | null;
+  enemyScore?: number | null;
   unreadCount: number;
   latestTime: number;
   messages: ChatMessage[];
@@ -101,6 +109,107 @@ export const resolveFriendGameStatus = (friend: ChatFriend | undefined): FriendG
   return "online";
 };
 
+export type FriendStatusScore = {
+  ally: number;
+  enemy: number;
+  tone: "pos" | "neg" | "neutral";
+};
+
+export type FormattedFriendStatus = {
+  text: string;
+  score?: FriendStatusScore;
+  customStatus?: string;
+  fullText: string;
+};
+
+const RAW_LOOP_STATES = new Set(["INGAME", "PREGAME", "MENUS", "DEFAULT"]);
+
+const cleanCustomStatus = (value: string | undefined): string => {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || RAW_LOOP_STATES.has(trimmed.toUpperCase())) return "";
+  return trimmed;
+};
+
+/**
+ * Formats a friend's presence for Chat rows and headers:
+ * - In Match: mode · map · score (+ custom status if set)
+ * - Agent Select: Agent Select · mode · map
+ * - In Lobby: In Lobby · mode (+ custom status if set)
+ * - Online / Away: custom status when set, else the localized state label
+ */
+export const formatFriendStatus = (
+  source: {
+    statusKey: FriendGameStatus;
+    statusMessage?: string;
+    queueId?: string;
+    matchMap?: string;
+    allyScore?: number | null;
+    enemyScore?: number | null;
+  },
+  statusLabels: Record<FriendGameStatus, string>,
+  maps?: Map<string, MapAsset> | null,
+): FormattedFriendStatus => {
+  const { statusKey } = source;
+  if (statusKey === "offline" || statusKey === "checking" || statusKey === "reconnecting") {
+    const text = statusLabels[statusKey];
+    return { text, fullText: text };
+  }
+
+  const custom = cleanCustomStatus(source.statusMessage);
+  const map = source.matchMap ? mapName(source.matchMap, maps ?? undefined) : "";
+  const hasQueueOrMap = Boolean(source.queueId || map);
+  const mode = source.queueId ? queueLabel(source.queueId) : map ? queueLabel("") : "";
+
+  let text = statusLabels[statusKey];
+  let score: FriendStatusScore | undefined;
+  let customStatus: string | undefined;
+
+  if (statusKey === "inMatch") {
+    const parts = [mode, map].filter(Boolean);
+    text = parts.length > 0 ? parts.join(" · ") : statusLabels.inMatch;
+    if (typeof source.allyScore === "number" && typeof source.enemyScore === "number") {
+      score = {
+        ally: source.allyScore,
+        enemy: source.enemyScore,
+        tone:
+          source.allyScore > source.enemyScore
+            ? "pos"
+            : source.allyScore < source.enemyScore
+              ? "neg"
+              : "neutral",
+      };
+    }
+    if (custom && custom.toLowerCase() !== text.toLowerCase()) customStatus = custom;
+  } else if (statusKey === "agentSelect") {
+    const parts = [statusLabels.agentSelect, ...(hasQueueOrMap ? [mode, map] : [])].filter(Boolean);
+    text = parts.join(" · ");
+    if (custom && custom.toLowerCase() !== text.toLowerCase()) customStatus = custom;
+  } else if (statusKey === "inLobby") {
+    const parts = [
+      statusLabels.inLobby,
+      source.queueId ? queueLabel(source.queueId) : "",
+    ].filter(Boolean);
+    text = parts.join(" · ");
+    if (
+      custom &&
+      custom.toLowerCase() !== text.toLowerCase() &&
+      custom.toLowerCase() !== statusLabels.inLobby.toLowerCase()
+    ) {
+      customStatus = custom;
+    }
+  } else if (statusKey === "away") {
+    text = statusLabels.away;
+    if (custom && custom.toLowerCase() !== statusLabels.away.toLowerCase()) customStatus = custom;
+  } else {
+    text = custom || statusLabels.online;
+  }
+
+  const fullParts = [text];
+  if (score) fullParts.push(`${score.ally}–${score.enemy}`);
+  if (customStatus) fullParts.push(customStatus);
+  return { text, score, customStatus, fullText: fullParts.join(" · ") };
+};
+
 const presenceProductPriority = (product: string) => {
   switch (product.toLocaleLowerCase()) {
     case "valorant":
@@ -115,11 +224,70 @@ const presenceProductPriority = (product: string) => {
   }
 };
 
-const presenceCardId = (value: unknown): string => {
-  if (!value || typeof value !== "object") return "";
-  const blob = value as { playerCardId?: unknown; playerPresenceData?: { playerCardId?: unknown } };
-  const id = blob.playerPresenceData?.playerCardId ?? blob.playerCardId;
-  return typeof id === "string" ? id : "";
+type PresencePrivateBlob = {
+  playerCardId?: unknown;
+  queueId?: unknown;
+  matchMap?: unknown;
+  partyOwnerMatchScoreAllyTeam?: unknown;
+  partyOwnerMatchScoreEnemyTeam?: unknown;
+  partySize?: unknown;
+  maxPartySize?: unknown;
+  playerPresenceData?: { playerCardId?: unknown };
+  matchPresenceData?: { queueId?: unknown; matchMap?: unknown };
+  partyPresenceData?: {
+    queueId?: unknown;
+    partyOwnerMatchScoreAllyTeam?: unknown;
+    partyOwnerMatchScoreEnemyTeam?: unknown;
+    partySize?: unknown;
+    maxPartySize?: unknown;
+  };
+};
+
+const asPresenceBlob = (value: unknown): PresencePrivateBlob | null =>
+  value && typeof value === "object" ? (value as PresencePrivateBlob) : null;
+
+const pickStr = (...values: unknown[]): string => {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return "";
+};
+
+const pickNum = (...values: unknown[]): number | null => {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return null;
+};
+
+const presenceDetails = (value: unknown) => {
+  const blob = asPresenceBlob(value);
+  if (!blob) {
+    return {
+      playerCardId: "",
+      queueId: "",
+      matchMap: "",
+      allyScore: null as number | null,
+      enemyScore: null as number | null,
+      partySize: null as number | null,
+      maxPartySize: null as number | null,
+    };
+  }
+  return {
+    playerCardId: pickStr(blob.playerPresenceData?.playerCardId, blob.playerCardId),
+    queueId: pickStr(blob.matchPresenceData?.queueId, blob.queueId, blob.partyPresenceData?.queueId),
+    matchMap: pickStr(blob.matchPresenceData?.matchMap, blob.matchMap),
+    allyScore: pickNum(
+      blob.partyPresenceData?.partyOwnerMatchScoreAllyTeam,
+      blob.partyOwnerMatchScoreAllyTeam,
+    ),
+    enemyScore: pickNum(
+      blob.partyPresenceData?.partyOwnerMatchScoreEnemyTeam,
+      blob.partyOwnerMatchScoreEnemyTeam,
+    ),
+    partySize: pickNum(blob.partyPresenceData?.partySize, blob.partySize),
+    maxPartySize: pickNum(blob.partyPresenceData?.maxPartySize, blob.maxPartySize),
+  };
 };
 
 export const applyPresenceSnapshot = (
@@ -137,6 +305,7 @@ export const applyPresenceSnapshot = (
         presenceProductPriority(right.product) - presenceProductPriority(left.product),
     )[0];
     const ready = snapshot.state === "ready";
+    const details = ready ? presenceDetails(selected?.private) : presenceDetails(null);
     return {
       ...friend,
       presenceState: snapshot.state,
@@ -145,7 +314,13 @@ export const applyPresenceSnapshot = (
       status: ready ? (selected?.status ?? "offline") : "offline",
       statusMessage: ready ? (selected?.statusMessage ?? "") : "",
       sessionLoopState: ready ? (selected?.sessionLoopState ?? "") : "",
-      playerCardId: presenceCardId(selected?.private) || friend.playerCardId,
+      queueId: ready ? details.queueId : "",
+      matchMap: ready ? details.matchMap : "",
+      allyScore: ready ? details.allyScore : null,
+      enemyScore: ready ? details.enemyScore : null,
+      partySize: ready ? (details.partySize ?? friend.partySize) : null,
+      maxPartySize: ready ? (details.maxPartySize ?? friend.maxPartySize) : null,
+      playerCardId: details.playerCardId || friend.playerCardId,
     };
   });
 
@@ -245,6 +420,11 @@ export const buildFriendConversations = (
         participantPuuid: conversation?.participantPuuid || "",
         playerCardId: friend?.playerCardId,
         statusKey: resolveFriendGameStatus(friend),
+        statusMessage: friend?.statusMessage,
+        queueId: friend?.queueId,
+        matchMap: friend?.matchMap,
+        allyScore: friend?.allyScore,
+        enemyScore: friend?.enemyScore,
         unreadCount: conversation?.unreadCount ?? 0,
         latestTime: Math.max(0, ...ordered.map(messageTime)),
         messages: ordered,

@@ -304,6 +304,7 @@ fn parse_presence(element: &Element, generation: u64) -> Vec<PresenceSignal> {
             let private = decode_private(&child_text(game, "p"));
             let session_loop_state = private
                 .pointer("/matchPresenceData/sessionLoopState")
+                .or_else(|| private.get("sessionLoopState"))
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();

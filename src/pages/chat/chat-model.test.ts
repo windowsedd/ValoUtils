@@ -771,3 +771,148 @@ describe("composer command matching", () => {
     expect(chatModel.matchComposerCommands("hello", commands)).toEqual([]);
   });
 });
+
+
+describe("friend game status, live score and custom status", () => {
+  const labels = {
+    offline: "Offline",
+    checking: "Checking...",
+    reconnecting: "Reconnecting...",
+    inMatch: "In Match",
+    agentSelect: "Agent Select",
+    inLobby: "In Lobby",
+    away: "Away",
+    online: "Online",
+  };
+  const maps = new Map([
+    ["/game/maps/ascent/ascent", { name: "Ascent", icon: "", splash: "" }],
+    ["/game/maps/bind/bind", { name: "Bind", icon: "", splash: "" }],
+  ]);
+
+  test("formats mode, map, score tone and custom status for live matches", () => {
+    const winning = chatModel.formatFriendStatus(
+      {
+        statusKey: "inMatch",
+        queueId: "competitive",
+        matchMap: "/Game/Maps/Ascent/Ascent",
+        allyScore: 10,
+        enemyScore: 6,
+        statusMessage: "LF1 next",
+      },
+      labels,
+      maps,
+    );
+    expect(winning).toEqual({
+      text: "Competitive · Ascent",
+      score: { ally: 10, enemy: 6, tone: "pos" },
+      customStatus: "LF1 next",
+      fullText: "Competitive · Ascent · 10–6 · LF1 next",
+    });
+
+    const customGame = chatModel.formatFriendStatus(
+      {
+        statusKey: "inMatch",
+        queueId: "",
+        matchMap: "/Game/Maps/Bind/Bind",
+        allyScore: 4,
+        enemyScore: 7,
+      },
+      labels,
+      maps,
+    );
+    expect(customGame).toEqual({
+      text: "Custom · Bind",
+      score: { ally: 4, enemy: 7, tone: "neg" },
+      customStatus: undefined,
+      fullText: "Custom · Bind · 4–7",
+    });
+
+    const fallback = chatModel.formatFriendStatus({ statusKey: "inMatch" }, labels, maps);
+    expect(fallback).toEqual({
+      text: "In Match",
+      score: undefined,
+      customStatus: undefined,
+      fullText: "In Match",
+    });
+  });
+
+  test("formats agent select, lobby, custom status and strips raw loop states", () => {
+    expect(
+      chatModel.formatFriendStatus(
+        { statusKey: "agentSelect", queueId: "competitive", matchMap: "/Game/Maps/Ascent/Ascent" },
+        labels,
+        maps,
+      ).fullText,
+    ).toBe("Agent Select · Competitive · Ascent");
+
+    expect(
+      chatModel.formatFriendStatus(
+        { statusKey: "inLobby", queueId: "unrated", statusMessage: "eating brb" },
+        labels,
+        maps,
+      ).fullText,
+    ).toBe("In Lobby · Unrated · eating brb");
+
+    expect(
+      chatModel.formatFriendStatus(
+        { statusKey: "inMatch", statusMessage: "INGAME" },
+        labels,
+        maps,
+      ).customStatus,
+    ).toBeUndefined();
+
+    expect(
+      chatModel.formatFriendStatus(
+        { statusKey: "online", statusMessage: "streaming" },
+        labels,
+        maps,
+      ).fullText,
+    ).toBe("streaming");
+
+    expect(
+      chatModel.formatFriendStatus(
+        { statusKey: "offline", statusMessage: "stale", allyScore: 5, enemyScore: 5 },
+        labels,
+        maps,
+      ),
+    ).toEqual({ text: "Offline", fullText: "Offline" });
+  });
+
+  test("applyPresenceSnapshot extracts live queue, map and score from private payload", () => {
+    const updated = chatModel.applyPresenceSnapshot([friend], {
+      state: "ready",
+      generation: 2,
+      friends: {
+        "friend-puuid": [
+          {
+            puuid: "friend-puuid",
+            resource: "rc",
+            product: "valorant",
+            status: "dnd",
+            statusMessage: "duo queue",
+            sessionLoopState: "INGAME",
+            private: {
+              matchPresenceData: {
+                queueId: "competitive",
+                matchMap: "/Game/Maps/Ascent/Ascent",
+              },
+              partyPresenceData: {
+                partyOwnerMatchScoreAllyTeam: 8,
+                partyOwnerMatchScoreEnemyTeam: 5,
+                partySize: 2,
+                maxPartySize: 5,
+              },
+            },
+          },
+        ],
+      },
+    });
+    expect(updated[0]).toMatchObject({
+      queueId: "competitive",
+      matchMap: "/Game/Maps/Ascent/Ascent",
+      allyScore: 8,
+      enemyScore: 5,
+      statusMessage: "duo queue",
+    });
+  });
+});

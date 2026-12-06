@@ -412,7 +412,10 @@ file and surface errors without overwriting unreadable history.
 Chat's channels are one row of tabs at the top of its side panel
 (`ChatChannelRail`: Friends · Party · Team · All · History, a green dot on live
 rooms); there is no separate Chat rail. The Friends panel shows only for Friends
-and Party. With no Party/Team/All room open, Chat polls `client_config_status`
+and Party. Chat friend rows (`ChatConversationList`, `ChatFriendsPanel`, and the
+thread header) format rich presence via `formatFriendStatus` (mode, map, live
+coloured score from `matchMap`/`queueId`/`allyScore`/`enemyScore`, plus any
+custom Riot `statusMessage` without leaking raw loop states). With no Party/Team/All room open, Chat polls `client_config_status`
 every 10 s (`useValorantRunning`) and, when VALORANT isn't running, says to open
 the game instead of "No party chat room detected" (those rooms exist only in game). The Party
 sidebar's invite-code panel shows only once the game is known to be open (a party
