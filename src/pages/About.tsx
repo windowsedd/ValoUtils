@@ -162,6 +162,14 @@ const About = () => {
 				: "border-(--border) bg-(--control) text-(--text-secondary)";
 
 	const channel = config ? t(config.betaUpdates === true ? "about.channelBeta" : "about.channelStable") : "—";
+	/** A beta build (1.0.18-beta.2) can go back to the stable release at once. */
+	const onBetaBuild = (version ?? "").includes("-");
+	const switchToStable = () => {
+		setConfig((current) => ({ ...current, betaUpdates: false }));
+		window.dispatchEvent(new CustomEvent("valoutils:config-changed", { detail: { key: "betaUpdates", value: false } }));
+		invoke("analytics_track", { args: ["about:switch-to-stable"] }).catch(reportIpcError);
+		invoke("update_switch_to_stable").catch(reportIpcError);
+	};
 	const autoUpdate = config ? t(config.autoUpdate === false ? "about.off" : "about.on") : "—";
 	/**
 	 * Auto-update and beta updates live here (not in Settings): the same config
@@ -254,6 +262,18 @@ const About = () => {
 								<LuRotateCw className={`h-3 w-3 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />
 								{t("about.checkForUpdates")}
 							</button>
+							{onBetaBuild && (
+								<button
+									type="button"
+									data-switch-stable=""
+									disabled={busy}
+									onClick={switchToStable}
+									title={t("about.switchToStableHint")}
+									className={`${quietButton} disabled:cursor-not-allowed disabled:opacity-40`}
+								>
+									{t("about.switchToStable")}
+								</button>
+							)}
 							<button type="button" onClick={() => openUrl(`${REPO}/releases`)} className={quietButton}>
 								{t("about.releaseNotes")}
 								<LuArrowUpRight className="h-3 w-3" aria-hidden="true" />

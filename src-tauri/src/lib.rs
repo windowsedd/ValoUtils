@@ -292,6 +292,7 @@ pub fn run() {
             commands::logs::logs_clear,
             commands::app::analytics_track,
             commands::app::update_check,
+            commands::app::update_switch_to_stable,
             commands::app::config_get_all,
             commands::app::config_set,
             commands::ai::ai_test,

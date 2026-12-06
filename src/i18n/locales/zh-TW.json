@@ -985,6 +985,8 @@
 		}
 	},
 	"about": {
+		"switchToStable": "切換到穩定版",
+		"switchToStableHint": "關閉 Beta 更新並立即安裝目前的穩定版，即使版本較舊也會安裝。",
 		"releaseNotes": "版本說明",
 		"channel": "更新頻道",
 		"channelStable": "穩定版",

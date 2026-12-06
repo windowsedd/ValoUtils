@@ -87,6 +87,12 @@ pub fn analytics_track(args: Vec<Value>, app: AppHandle) -> String {
 }
 
 #[tauri::command]
+pub async fn update_switch_to_stable(app: AppHandle) -> String {
+    crate::updater::switch_to_stable(&app).await;
+    "ok".into()
+}
+
+#[tauri::command]
 pub async fn update_check(app: AppHandle) -> String {
     crate::updater::check_for_updates(&app, false).await;
     String::new()
