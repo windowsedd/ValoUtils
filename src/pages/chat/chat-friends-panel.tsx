@@ -4,6 +4,7 @@ import type { ChatFriend } from "@/types/chat";
 import { useEffect, useRef } from "react";
 import { FaComment, FaSignInAlt, FaTimes, FaUserPlus, FaUsers } from "react-icons/fa";
 import { resolveFriendGameStatus } from "./chat-model";
+import { ChatListSkeleton } from "./chat-skeleton";
 
 type FriendsPanelLabels = {
 	title: string;
@@ -17,10 +18,14 @@ type FriendsPanelLabels = {
 	offline: string;
 	checking: string;
 	reconnecting: string;
+	/** Read to screen readers while the list is still loading. */
+	loading?: string;
 };
 
 type ChatFriendsPanelProps = {
 	friends: ChatFriend[];
+	/** The first summary hasn't arrived: skeleton rows instead of "no friends". */
+	loading?: boolean;
 	search: string;
 	drawerOpen: boolean;
 	selectedFriendPuuid: string | null;
@@ -105,6 +110,7 @@ const FriendActions = ({
 
 const FriendsPanelContent = ({
 	friends,
+	loading,
 	search,
 	selectedFriendPuuid,
 	pendingFriendPuuid,
@@ -148,7 +154,9 @@ const FriendsPanelContent = ({
 			/>
 		</div>
 		<div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-			{friends.length === 0 ? (
+			{loading && friends.length === 0 ? (
+				<ChatListSkeleton label={labels.loading ?? labels.checking} rows={8} />
+			) : friends.length === 0 ? (
 				<p className="px-3 py-8 text-center text-sm text-(--ink-faint)">{labels.empty}</p>
 			) : (
 				<ul>

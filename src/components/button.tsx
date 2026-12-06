@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { useTranslation } from "react-i18next";
 import { FaCheck, FaX } from "react-icons/fa6";
 import { Button, type ButtonProps } from "@/components/ui/button";

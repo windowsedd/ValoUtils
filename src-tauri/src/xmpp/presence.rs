@@ -239,6 +239,15 @@ fn parse_roster(element: &Element, generation: u64) -> Option<PresenceSignal> {
     })
 }
 
+/// Statuses that mean a friend is really online. `mobile` (phone app only) and
+/// `offline` (including someone appearing offline) are not.
+fn is_online_status(status: &str) -> bool {
+    matches!(
+        status.to_ascii_lowercase().as_str(),
+        "chat" | "away" | "dnd" | "online"
+    )
+}
+
 fn parse_presence(element: &Element, generation: u64) -> Vec<PresenceSignal> {
     if element.name != "presence" {
         return Vec::new();
@@ -261,7 +270,18 @@ fn parse_presence(element: &Element, generation: u64) -> Vec<PresenceSignal> {
     let root_status = child_text(element, "show");
     let status_message = child_text(element, "status");
     let Some(games) = element.get_child("games") else {
-        return Vec::new();
+        // No game list says nothing about products, so an online one keeps what
+        // we know. An explicit offline/mobile one is the friend leaving: ignoring
+        // it left them listed online until the next full resync.
+        return if !root_status.is_empty() && !is_online_status(&root_status) {
+            vec![PresenceSignal::Unavailable {
+                generation,
+                puuid,
+                resource: resource_name,
+            }]
+        } else {
+            Vec::new()
+        };
     };
     let resources: Vec<FriendPresenceResource> = games
         .children
@@ -278,10 +298,7 @@ fn parse_presence(element: &Element, generation: u64) -> Vec<PresenceSignal> {
             } else {
                 game_status
             };
-            if !matches!(
-                status.to_ascii_lowercase().as_str(),
-                "chat" | "away" | "dnd" | "online"
-            ) {
+            if !is_online_status(&status) {
                 return None;
             }
             let private = decode_private(&child_text(game, "p"));
@@ -428,6 +445,46 @@ mod tests {
                 resource
             }] if puuid == "friend" && resource == "RC-1"
         ));
+    }
+
+    #[test]
+    fn an_offline_presence_without_games_clears_the_resource() {
+        let mut reducer = PresenceReducer::default();
+        reducer.begin_generation(3);
+        for event in parse_presence_signals(
+            r#"<presence from="friend@jp1.pvp.net/RC-1"><show>chat</show><games><valorant><st>chat</st></valorant></games></presence>"#,
+            3,
+        ) {
+            reducer.apply(event);
+        }
+        assert_eq!(reducer.snapshot().friends["friend"].len(), 1);
+
+        for status in ["offline", "mobile"] {
+            let xml = format!(
+                r#"<presence from="friend@jp1.pvp.net/RC-1"><show>{status}</show></presence>"#
+            );
+            assert!(matches!(
+                parse_presence_signals(&xml, 3).as_slice(),
+                [PresenceSignal::Unavailable { puuid, resource, .. }] if puuid == "friend" && resource == "RC-1"
+            ));
+        }
+        for event in parse_presence_signals(
+            r#"<presence from="friend@jp1.pvp.net/RC-1"><show>offline</show></presence>"#,
+            3,
+        ) {
+            reducer.apply(event);
+        }
+        assert!(reducer
+            .snapshot()
+            .friends
+            .get("friend")
+            .is_none_or(Vec::is_empty));
+    }
+
+    #[test]
+    fn an_online_presence_without_games_keeps_what_is_known() {
+        let xml = r#"<presence from="friend@jp1.pvp.net/RC-1"><show>chat</show></presence>"#;
+        assert!(parse_presence_signals(xml, 3).is_empty());
     }
 
     #[test]

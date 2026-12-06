@@ -7,6 +7,10 @@ export type LiveGameEvent = {
   observedAt: number;
   playerId: string;
   agentId: string;
+  /** Ms after agent select began; null when ValoUtils wasn't watching from its start. */
+  afterMs?: number | null;
+  /** Locked within the first 5 s of agent select (an instalock). */
+  fast?: boolean;
 };
 
 export type WeaponSkin = {
@@ -36,6 +40,8 @@ export type LivePlayer = {
   tagLine: string;
   /** Riot team id ("Blue" / "Red") in coregame, agent team in pregame. */
   teamId: string | null;
+  /** Agent select: "locked", "selected" (hovering) or "" (nothing picked yet). */
+  selection?: string | null;
   characterId: string | null;
   cardId: string | null;
   /** Account level, or null when the player hides it. */
@@ -66,6 +72,13 @@ export type LiveMatchContext = {
   inQueue?: boolean;
   /** Settings hide the enemy team during agent select. */
   enemiesHidden?: boolean;
+  /** In a match: the live round score from your own chat presence. */
+  score?: { ally: number; enemy: number };
+  /** Agent select: when its countdown ends (Unix ms). */
+  phaseEndsAt?: number;
+  /** Agent select: how many enemies have locked (Riot hides which agents). */
+  enemyLockCount?: number;
+  enemyTeamSize?: number;
 };
 
 export type LiveTeamSummary = {

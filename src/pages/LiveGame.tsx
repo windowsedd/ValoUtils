@@ -1,15 +1,29 @@
 import { LiveGameStatePanel } from "@/components/live-game/live-game-state-panel";
-import { LiveEventLog } from "@/components/live-game/live-event-log";
+import { LiveEventLog, alliedLockEvents } from "@/components/live-game/live-event-log";
 import { useLiveGameSession } from "@/components/live-game/live-game-session";
 import { LiveScoutTable } from "@/components/live-game/live-scout-table";
 import { useLiveGameAssets } from "@/components/live-game/use-live-game-assets";
-import { PageHeader } from "@/components/section-card";
+import { PageHeader, PageTabs } from "@/components/section-card";
 import type { LivePlayer } from "@/types/live-game";
-import { useMemo } from "react";
-import { LuCrosshair } from "react-icons/lu";
+import { useMemo, useState } from "react";
+import { LuCrosshair, LuScrollText, LuUsers } from "react-icons/lu";
 import { useTranslation } from "react-i18next";
 
 const EMPTY_PLAYERS: LivePlayer[] = [];
+
+const LIVE_TABS = ["players", "locks"] as const;
+type LiveTab = (typeof LIVE_TABS)[number];
+const TAB_STORAGE_KEY = "valoutils.live.tab";
+
+/** The last tab is a per-viewer convenience; storage may be unavailable. */
+const readStoredTab = (): LiveTab => {
+	try {
+		const stored = localStorage.getItem(TAB_STORAGE_KEY);
+		return LIVE_TABS.includes(stored as LiveTab) ? (stored as LiveTab) : "players";
+	} catch {
+		return "players";
+	}
+};
 
 const LiveGame = () => {
 	const { t } = useTranslation();
@@ -30,10 +44,37 @@ const LiveGame = () => {
 		() => snapshot && snapshot.state !== "idle" ? snapshot : null,
 		[snapshot],
 	);
+	const [storedTab, setStoredTab] = useState<LiveTab>(readStoredTab);
+	const chooseTab = (next: LiveTab) => {
+		setStoredTab(next);
+		try {
+			localStorage.setItem(TAB_STORAGE_KEY, next);
+		} catch {
+			/* Remembering the tab is a convenience. */
+		}
+	};
+	// Lock order only exists in agent select and a match; elsewhere it's Players.
+	const hasLocks = activeSnapshot?.state === "pregame" || activeSnapshot?.state === "coregame";
+	const tab: LiveTab = hasLocks ? storedTab : "players";
+	const lockCount = hasLocks ? alliedLockEvents(activeSnapshot?.events ?? [], players).length : 0;
 
 	return (
 		<div className="relative h-full min-h-0 flex flex-col animate-fade-in motion-reduce:animate-none">
-			<PageHeader icon={<LuCrosshair className="text-lg" />} title={t("liveGame.title")} />
+			<PageHeader
+				icon={<LuCrosshair className="text-lg" />}
+				title={t("liveGame.title")}
+				tabs={!loginRequired && hasLocks ? (
+					<PageTabs
+						label={t("liveGame.title")}
+						value={tab}
+						onChange={chooseTab}
+						tabs={[
+							{ id: "players", label: t("liveGame.tabPlayers"), icon: <LuUsers /> },
+							{ id: "locks", label: t("liveGame.lockOrder"), icon: <LuScrollText />, count: lockCount },
+						]}
+					/>
+				) : undefined}
+			/>
 
 			{loading && (!snapshot || snapshot.state === "idle") && <LiveGameStatePanel kind="loading" />}
 			{!loading && loginRequired && (
@@ -46,10 +87,10 @@ const LiveGame = () => {
 				<LiveGameStatePanel kind="idle" />
 			)}
 			{!loginRequired && activeSnapshot && (
-				// One scroll for the summary and roster; the Events sidebar keeps its
-				// own full-height column beside it instead of floating underneath.
-				<div className="flex min-h-0 flex-1">
-					<div className="min-w-0 flex-1 overflow-y-auto px-6 pt-5 pb-6">
+				// Players: the summary and roster scroll as one column at full width.
+				// Lock order: its own tab, so it never takes width from the roster.
+				<div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6" role={hasLocks ? "tabpanel" : undefined}>
+					{tab === "players" ? (
 						<LiveScoutTable
 							snapshot={activeSnapshot}
 							assets={assets}
@@ -58,8 +99,7 @@ const LiveGame = () => {
 							refreshError={error ?? undefined}
 							onRefresh={refreshSnapshot}
 						/>
-					</div>
-					{(activeSnapshot.state === "pregame" || activeSnapshot.state === "coregame") && (
+					) : (
 						<LiveEventLog events={activeSnapshot.events ?? []} players={players} agents={assets.agents} />
 					)}
 				</div>

@@ -282,3 +282,61 @@ export const acceptedBloomlineDetail = (
   response.success && response.puuid === owner
     ? (response.agents?.find((agent) => agent.agentId === agentId) ?? null)
     : null;
+
+export type BloomlineSort = "lifetime" | "act" | "name";
+
+/**
+ * The agent list in the chosen order. Lifetime and Act sort highest first, with
+ * unknown levels last and the name breaking ties, so the order never jumps.
+ */
+export const sortBloomlineRows = (
+  rows: BloomlineAgent[],
+  sort: BloomlineSort,
+  names: Map<string, string>,
+) => {
+  const name = (agent: BloomlineAgent) => names.get(agent.agentId) ?? agent.agentId;
+  const byName = (a: BloomlineAgent, b: BloomlineAgent) => name(a).localeCompare(name(b));
+  if (sort === "name") return [...rows].sort(byName);
+  const key = (agent: BloomlineAgent) =>
+    (sort === "lifetime" ? agent.longLevel : agent.level) ?? Number.NEGATIVE_INFINITY;
+  const second = (agent: BloomlineAgent) =>
+    (sort === "lifetime" ? agent.level : agent.longLevel) ?? Number.NEGATIVE_INFINITY;
+  return [...rows].sort(
+    (a, b) => key(b) - key(a) || second(b) - second(a) || byName(a, b),
+  );
+};
+
+/** The reward stage shown first: the next one not reached, else the last. */
+export const defaultRewardStage = (stages: readonly MasteryRewardStageView[]) =>
+  stages.find((stage) => !stage.reached)?.level ?? stages[stages.length - 1]?.level ?? null;
+
+/** How far along the 5→30 reward line the Lifetime Level sits, 0..1. */
+export const rewardLineFill = (longLevel: number | null, stages: readonly MasteryRewardStage[]) => {
+  const first = stages[0]?.level;
+  const last = stages[stages.length - 1]?.level;
+  if (longLevel === null || first === undefined || last === undefined || last <= first) return 0;
+  return Math.min(1, Math.max(0, (longLevel - first) / (last - first)));
+};
+
+const channel = (value: number) => {
+  const c = value / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const luminance = ([r, g, b]: number[]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+
+/**
+ * The agent's colour for bars and reached stages: the brightest of their
+ * valorant-api.com gradient colours (`rrggbbaa`), lightened toward white until
+ * it stands out on the dark page. Some agents' gradients are nearly black.
+ */
+export const agentAccent = (gradient: readonly string[] | undefined, fallback = "#c347c7") => {
+  const colors = (gradient ?? [])
+    .filter((hex) => /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex))
+    .map((hex) => [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)));
+  if (colors.length === 0) return fallback;
+  let rgb = colors.reduce((best, color) => (luminance(color) > luminance(best) ? color : best));
+  for (let step = 0; step < 10 && luminance(rgb) < 0.28; step++) {
+    rgb = rgb.map((value) => Math.round(value + (255 - value) * 0.18));
+  }
+  return `#${rgb.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+};

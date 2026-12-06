@@ -6,10 +6,12 @@
 //! window's close button hides to the tray unless `closeToTray` is false.
 //! Quit from the tray menu exits for real.
 //!
-//! The menu also switches presence, launches VALORANT through the relay and
-//! shows whether chat is connected; [`refresh`] keeps that current.
+//! The menu also switches presence, launches VALORANT through the relay,
+//! moves the window to another display and shows whether chat is connected;
+//! [`refresh`] and [`sync_displays`] keep that current.
 
 use serde_json::json;
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -23,6 +25,8 @@ const OPEN_ID: &str = "tray-open";
 const LAUNCH_ID: &str = "tray-launch";
 const QUIT_ID: &str = "tray-quit";
 const STATUS_ID: &str = "tray-status";
+/// Menu ids of the Move to display entries are this prefix plus the display id.
+const DISPLAY_PREFIX: &str = "tray-display:";
 const PRESENCE_IDS: [(&str, PresenceMode, &str); 3] = [
     ("tray-presence-online", PresenceMode::Online, "Online"),
     ("tray-presence-offline", PresenceMode::Offline, "Appear offline"),
@@ -38,6 +42,16 @@ const QUIT_DEADLINE: Duration = Duration::from_secs(5);
 struct TrayItems {
     status: MenuItem<Wry>,
     presence: Vec<(PresenceMode, CheckMenuItem<Wry>)>,
+    /// The Move to display submenu, rebuilt when displays come or go.
+    display_menu: Submenu<Wry>,
+    displays: Mutex<Vec<ShownDisplay>>,
+}
+
+/// One entry currently in the Move to display submenu.
+struct ShownDisplay {
+    id: String,
+    label: String,
+    item: CheckMenuItem<Wry>,
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -51,6 +65,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let presence_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> =
         presence.iter().map(|(_, item)| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
     let presence_menu = Submenu::with_items(app, "Presence", true, &presence_refs)?;
+    // Filled by the first refresh tick, which runs straight away.
+    let display_menu = Submenu::new(app, "Move to display", true)?;
     let quit = MenuItem::with_id(app, QUIT_ID, "Quit ValoUtils", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -60,6 +76,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             &open,
             &launch,
             &presence_menu,
+            &display_menu,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -91,7 +108,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
-    app.manage(TrayItems { status, presence });
+    app.manage(TrayItems {
+        status,
+        presence,
+        display_menu,
+        displays: Mutex::new(Vec::new()),
+    });
     refresh(app);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -99,6 +121,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         loop {
             tick.tick().await;
             refresh(&handle);
+            sync_displays(&handle);
         }
     });
     Ok(())
@@ -116,6 +139,22 @@ fn on_menu(app: &AppHandle, id: &str) {
                 std::thread::sleep(QUIT_DEADLINE);
                 log::warn!("Shutdown took over {} s; ending the process", QUIT_DEADLINE.as_secs());
                 std::process::exit(0);
+            });
+        }
+        _ if id.starts_with(DISPLAY_PREFIX) => {
+            let display = id
+                .strip_prefix(DISPLAY_PREFIX)
+                .unwrap_or_default()
+                .to_string();
+            let app = app.clone();
+            // Off the menu thread, like Launch; the check marks are corrected
+            // afterwards because Windows toggles a clicked check item itself.
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = crate::commands::display::move_to_display(&app, &display) {
+                    log::warn!("Could not move the window to {display}: {error}");
+                    notify(&app, &error);
+                }
+                sync_displays(&app);
             });
         }
         _ => {
@@ -205,6 +244,74 @@ fn refresh(app: &AppHandle) {
         let checked = snapshot.enabled && snapshot.mode == *mode;
         if item.is_checked().ok() != Some(checked) {
             let _ = item.set_checked(checked);
+        }
+    }
+}
+
+/// Keeps Move to display in step with the connected displays and checks the
+/// one the window is on. Never called from the menu thread: menu updates wait
+/// on that thread, so the lock is only tried, and a busy tick is skipped.
+fn sync_displays(app: &AppHandle) {
+    let Some(items) = app.try_state::<TrayItems>() else {
+        return;
+    };
+    let displays = match crate::commands::display::tray_displays(app) {
+        Ok(displays) => displays,
+        Err(error) => {
+            log::debug!("Could not list displays for the tray: {error}");
+            return;
+        }
+    };
+    let Ok(mut shown) = items.displays.try_lock() else {
+        return;
+    };
+    let shown_keys: Vec<(&str, &str)> = shown
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.label.as_str()))
+        .collect();
+    let current_keys: Vec<(&str, &str)> = displays
+        .iter()
+        .map(|display| (display.id.as_str(), display.label.as_str()))
+        .collect();
+    // Rebuilt only when a display came, went or changed resolution.
+    if shown_keys != current_keys {
+        for entry in shown.drain(..) {
+            if let Err(error) = items.display_menu.remove(&entry.item) {
+                log::debug!("Could not remove a tray display entry: {error}");
+            }
+        }
+        for display in &displays {
+            let item = match CheckMenuItem::with_id(
+                app,
+                format!("{DISPLAY_PREFIX}{}", display.id),
+                &display.label,
+                true,
+                display.current,
+                None::<&str>,
+            ) {
+                Ok(item) => item,
+                Err(error) => {
+                    log::debug!("Could not create a tray display entry: {error}");
+                    continue;
+                }
+            };
+            if let Err(error) = items.display_menu.append(&item) {
+                log::debug!("Could not add a tray display entry: {error}");
+                continue;
+            }
+            shown.push(ShownDisplay {
+                id: display.id.clone(),
+                label: display.label.clone(),
+                item,
+            });
+        }
+    }
+    for entry in shown.iter() {
+        let current = displays
+            .iter()
+            .any(|display| display.id == entry.id && display.current);
+        if entry.item.is_checked().ok() != Some(current) {
+            let _ = entry.item.set_checked(current);
         }
     }
 }

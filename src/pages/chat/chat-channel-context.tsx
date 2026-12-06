@@ -79,9 +79,9 @@ export const ChatChannelContext = ({
 		<aside
 			data-channel-context={channel}
 			data-channel-available={String(available)}
-			className="flex w-[268px] shrink-0 flex-col border-r border-(--line) bg-(--panel)"
+			className="flex min-h-0 flex-1 flex-col"
 		>
-			<div className="p-2">
+			<div className="px-2.5 pb-2">
 				<div className="panel-raised p-3">
 					<div className="readout">
 						<h2 className="text-sm font-semibold text-(--ink)">{title}</h2>

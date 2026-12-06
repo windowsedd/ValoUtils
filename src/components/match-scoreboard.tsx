@@ -14,11 +14,11 @@ import {
 } from "@/util/valorant-assets";
 import { tierName } from "@/util/valorant-ranks";
 import { useAgentAssets } from "@/util/use-agent-assets";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuCheck, LuCopy, LuFingerprint, LuIdCard } from "react-icons/lu";
 import { MatchPlayerDuels } from "./match-player-duels";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -75,6 +75,15 @@ export const useMatchDetails = () => {
 	const [details, setDetails] = useState<Record<string, MatchDetails>>({});
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [pending, setPending] = useState<Set<string>>(new Set());
+	/*
+	 * Mirrors of `details` and `pending` that `ensure` reads, so it keeps one
+	 * identity. When it depended on that state, every failed reply made a new
+	 * `ensure`, and callers that run it in an effect (`[matchId, ensure]`)
+	 * fetched again at once: a signed-out History scoreboard flipped between
+	 * loading and the error forever, shaking the chat under it.
+	 */
+	const loadedIds = useRef(new Set<string>());
+	const inFlightIds = useRef(new Set<string>());
 
 	// One long-lived listener keyed by match id, rather than a one-shot handler
 	// per request: `match:summaries` pushes many matches down this same channel,
@@ -83,7 +92,9 @@ export const useMatchDetails = () => {
 			const res = message as MatchDetailsResponse;
 			const id = res.success ? res.match.matchId : res.matchId;
 			if (!id) return;
+			inFlightIds.current.delete(id);
 			if (res.success) {
+                loadedIds.current.add(id);
                 setDetails((prev) => (prev[id] ? prev : { ...prev, [id]: res.match }));
                 setErrors((prev) => { const next = { ...prev }; delete next[id]; return next; });
             }
@@ -109,8 +120,11 @@ export const useMatchDetails = () => {
 			});
 		}, [t]);
 
-const ensure = useCallback((matchId: string) => {
-			if (!matchId || details[matchId] || pending.has(matchId)) return;
+	/** Fetch one match; already-loaded or in-flight ids are no-ops. A failed id is
+	 *  fetched again only when called again (a Retry), never on its own. */
+	const ensure = useCallback((matchId: string) => {
+			if (!matchId || loadedIds.current.has(matchId) || inFlightIds.current.has(matchId)) return;
+			inFlightIds.current.add(matchId);
 			setPending((prev) => new Set(prev).add(matchId));
 			// A retry shows loading again rather than the previous failure.
 			setErrors((prev) => {
@@ -120,15 +134,13 @@ const ensure = useCallback((matchId: string) => {
 				return next;
 			});
 			invoke<MatchDetailsResponse>("match_details", { args: [matchId] }).then(onMatchDetails).catch(error => onMatchDetails({ success: false, matchId, error: String(error) }));
-		}, [details, pending, onMatchDetails]);
+		}, [onMatchDetails]);
 
 	useEffect(() => {
 
 		const stopMatchDetails = listenEvent("match:details", onMatchDetails);
 		return () => stopMatchDetails();
 	}, [onMatchDetails]);
-
-	/** Fetch one match; already-loaded or in-flight ids are no-ops. */
 
 	/**
 	 * Warm a whole list. Results arrive one at a time on `match:details`, so
@@ -139,6 +151,7 @@ const ensure = useCallback((matchId: string) => {
 
 			const wanted = matchIds.filter((id) => id && !details[id] && !errors[id] && !pending.has(id));
 			if (wanted.length === 0) return;
+			for (const id of wanted) inFlightIds.current.add(id);
 			setPending((prev) => {
 				const next = new Set(prev);
 				for (const id of wanted) next.add(id);
@@ -173,8 +186,8 @@ export const formatDuration = (ms: number) => {
 };
 
 const Stat = ({ label, value, color }: { label: string; value: string; color?: string }) => (
-	<div className="min-w-0">
-		<p className="text-[10px] uppercase tracking-widest text-(--text-muted)">{label}</p>
+	<div className="min-w-0 rounded-[6px] bg-(--control)/60 px-2.5 py-1.5">
+		<p className="truncate text-[10px] uppercase tracking-widest text-(--text-muted)">{label}</p>
 		<p className="text-sm font-semibold tabular-nums truncate" style={color ? { color } : undefined}>
 			{value}
 		</p>
@@ -242,11 +255,16 @@ const ScoreboardRow = ({ player, assets, highlighted, expanded = false, onPlayer
 
 	const content = (
 		<>
-			<span className="w-0.5 self-stretch rounded-full shrink-0" style={{ background: teamColor(player.teamId) }} />
-			{/* Party edge, as in Live Game: only players who queued together get one. */}
+			{/*
+			 * One edge, and it means only "queued together" (as in Live Game). The
+			 * team used to be a second line right beside it, and Blue's cyan was
+			 * Party 1's cyan, so two lines read as noise; teams are now the
+			 * headings above their rows.
+			 */}
 			<span
 				aria-hidden="true"
-				className="-ml-2.5 w-0.5 self-stretch rounded-full shrink-0"
+				data-party-edge={party ?? undefined}
+				className="w-[3px] self-stretch rounded-full shrink-0"
 				style={{ background: party ? partyColor(String(party)) : "transparent" }}
 			/>
 			{agent?.icon ? (
@@ -391,34 +409,78 @@ export const MatchScoreboard = ({
 	const myTeam = self ? scoreTeams.find((team) => team.teamId === self.teamId) : undefined;
 	const won = myTeam?.won;
 	const seasonLabel = details.seasonId ? assets.seasons.get(details.seasonId.toLowerCase()) : undefined;
+	// Two real teams: rows sit under a heading per team (yours first) instead
+	// of a coloured line on every row. Deathmatch stays one flat list.
+	const grouped = scoreTeams.length === 2;
+	const firstTeam = myTeam?.teamId ?? "Blue";
+	const orderedPlayers = grouped
+		? [...details.players].sort((a, b) => Number(a.teamId !== firstTeam) - Number(b.teamId !== firstTeam))
+		: details.players;
+	const teamHeading = (teamId: string) =>
+		myTeam
+			? t(teamId === myTeam.teamId ? "matches.yourTeam" : "matches.enemyTeam")
+			: t(teamId === "Red" ? "matches.teamRed" : "matches.teamBlue");
 
 	return (
 		<div className="flex flex-col gap-3">
 			{self && (
 				<div className="flex flex-wrap items-stretch gap-2">
-					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-4 rounded-[8px] border border-(--line) bg-(--surface) px-3 py-2.5">
-						{assets.agents.get(self.characterId.toLowerCase())?.icon && (
-							<img src={assets.agents.get(self.characterId.toLowerCase())!.icon} alt="" className="w-10 h-10 rounded shrink-0" />
-						)}
-						<Stat label={t("matches.kda")} value={`${self.kills} / ${self.deaths} / ${self.assists}`} />
-						<Stat label={t("matches.acs")} value={String(self.acs)} />
-						<Stat label={t("matches.dpr")} value={formatDpr(self)} />
-						<Stat label={t("matches.firstBloods")} value={String(self.firstBloods ?? 0)} />
-						<Stat label={t("matches.headshot")} value={`${self.headshotPercent.toFixed(1)}%`} />
-						<Stat label={t("matches.damage")} value={String(self.damage)} />
-						<Stat
-							label={t("matches.result")}
-							value={won === undefined ? "—" : won ? t("matches.victory") : t("matches.defeat")}
-							color={won === undefined ? undefined : won ? "var(--signal-pos)" : "var(--signal-neg)"}
-						/>
+					{/*
+					 * Your line: agent, K/D/A and result as the headline, the rest as
+					 * tiles. It used to be one row of stats floating in a box stretched
+					 * to the Accuracy panel's height, which read as an empty card.
+					 */}
+					<div
+						data-match-self=""
+						className="flex min-w-[min(100%,20rem)] flex-1 flex-col gap-3 rounded-[8px] border border-(--line) bg-(--surface) px-3 py-3"
+					>
+						<div className="flex items-center gap-3">
+							{assets.agents.get(self.characterId.toLowerCase())?.icon && (
+								<img src={assets.agents.get(self.characterId.toLowerCase())!.icon} alt="" className="size-11 shrink-0 rounded-[8px]" />
+							)}
+							<div className="min-w-0">
+								<p className="text-[10px] uppercase tracking-widest text-(--text-muted)">{t("matches.kda")}</p>
+								{/* Not `.tabular-nums`: its unlayered 0.94em would win over the size here. */}
+								<p className="font-mono text-[19px] font-bold leading-tight tracking-tight text-(--text-primary) [font-variant-numeric:tabular-nums]">
+									{self.kills} / {self.deaths} / {self.assists}
+								</p>
+							</div>
+							<span
+								className="ml-auto shrink-0 rounded-[6px] border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider"
+								style={
+									won === undefined
+										? undefined
+										: {
+												color: won ? "var(--signal-pos)" : "var(--signal-neg)",
+												borderColor: won ? "color-mix(in srgb, var(--signal-pos) 40%, transparent)" : "color-mix(in srgb, var(--signal-neg) 40%, transparent)",
+											}
+								}
+								title={t("matches.result")}
+							>
+								{won === undefined ? "—" : won ? t("matches.victory") : t("matches.defeat")}
+							</span>
+						</div>
+						<div className="grid flex-1 grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] content-end gap-1.5">
+							<Stat label={t("matches.acs")} value={String(self.acs)} />
+							<Stat label={t("matches.dpr")} value={formatDpr(self)} />
+							<Stat label={t("matches.firstBloods")} value={String(self.firstBloods ?? 0)} />
+							<Stat label={t("matches.headshot")} value={`${self.headshotPercent.toFixed(1)}%`} />
+							<Stat label={t("matches.damage")} value={String(self.damage)} />
+						</div>
 					</div>
 					<MatchAccuracy player={self} />
 				</div>
 			)}
 
 			<div className="flex flex-col gap-0.5">
+				{parties.size > 0 && (
+					<p data-party-legend="" className="flex items-center gap-1.5 px-2 pb-1 text-[10px] text-(--text-muted)">
+						<span aria-hidden="true" className="h-3 w-[3px] rounded-full" style={{ background: partyColor("1") }} />
+						{t("matches.partyLegend")}
+					</p>
+				)}
 				<div className="flex items-center gap-3 px-2 pb-1 text-[10px] uppercase tracking-widest text-(--text-muted)">
-					<span className="w-0.5 shrink-0" />
+					<span className="w-[3px] shrink-0" />
 					<span className="w-7 shrink-0" />
 					<span className="flex-1">{t("matches.player")}</span>
 					<span className="w-5 shrink-0" />
@@ -429,10 +491,23 @@ export const MatchScoreboard = ({
 					<span className="w-12 text-right shrink-0">{t("matches.hs")}</span>
 					{copyPuuid && <span className="w-6 shrink-0" aria-hidden="true" />}
 				</div>
-				{details.players.map((player) => {
+				{orderedPlayers.map((player, index) => {
 					const expanded = openPuuid === player.subject.toLowerCase();
+					const heading = grouped && player.teamId !== orderedPlayers[index - 1]?.teamId
+						? scoreTeams.find((team) => team.teamId === player.teamId)
+						: undefined;
 					return (
 					<Fragment key={player.subject}>
+					{heading && (
+						<div data-team-heading={heading.teamId} className={`flex items-center gap-2 px-2 pb-1 text-[11px] font-semibold ${index > 0 ? "mt-2 border-t border-(--line) pt-2" : ""}`}>
+							<span aria-hidden="true" className="size-2 rounded-full" style={{ background: teamColor(heading.teamId) }} />
+							<span className="text-(--text-primary)">{teamHeading(heading.teamId)}</span>
+							<span className="font-mono text-(--text-secondary) [font-variant-numeric:tabular-nums]">{heading.roundsWon}</span>
+							<span className={`text-[10px] font-semibold uppercase tracking-wider ${heading.won ? "text-(--signal-pos)" : "text-(--text-muted)"}`}>
+								{heading.won ? t("matches.teamWon") : t("matches.teamLost")}
+							</span>
+						</div>
+					)}
 					<ScoreboardRow
 						player={player}
 						assets={assets}

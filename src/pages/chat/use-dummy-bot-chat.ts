@@ -16,7 +16,15 @@ type DummyBotSend = { success: true; messages: DummyBotLine[] } | { success: fal
 export const DUMMY_BOT_CID = "valoutils-dummy-bot";
 const POLL_MS = 3000;
 
-export const dummyBotMessages = (lines: DummyBotLine[], botName: string): ChatMessage[] =>
+/**
+ * Whether a polled transcript says anything new. Lines are append-only with
+ * stable ids, so the length and the last id are enough; skipping an unchanged
+ * poll keeps the thread from re-rendering (and re-scrolling) every few seconds.
+ */
+export const sameTranscript = (current: readonly DummyBotLine[], next: readonly DummyBotLine[]) =>
+  current.length === next.length && current[current.length - 1]?.id === next[next.length - 1]?.id;
+
+export const dummyBotMessages =(lines: DummyBotLine[], botName: string): ChatMessage[] =>
   lines.map((line) => ({
     id: line.id,
     conversationId: DUMMY_BOT_CID,
@@ -41,6 +49,8 @@ export const useDummyBotChat = (active: boolean, botName: string) => {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  // While a line is being answered, polls would swap its pending copy back and forth.
+  const sendingRef = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -56,7 +66,9 @@ export const useDummyBotChat = (active: boolean, botName: string) => {
         .then((reply) => {
           if (!alive || !reply?.success) return;
           setPuuid(reply.puuid);
-          setLines(reply.messages ?? []);
+          if (sendingRef.current) return;
+          const next = reply.messages ?? [];
+          setLines((current) => (sameTranscript(current, next) ? current : next));
         })
         .catch(() => {});
     load();
@@ -75,6 +87,7 @@ export const useDummyBotChat = (active: boolean, botName: string) => {
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
+    sendingRef.current = true;
     setError(null);
     setDraft("");
     // Shown straight away; the backend records the same line before replying.
@@ -92,6 +105,7 @@ export const useDummyBotChat = (active: boolean, botName: string) => {
         if (mounted.current) setError(String(reason));
       })
       .finally(() => {
+        sendingRef.current = false;
         if (mounted.current) setSending(false);
       });
   }, [draft, sending]);

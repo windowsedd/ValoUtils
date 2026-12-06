@@ -9,8 +9,7 @@ import Matches from "@/pages/Matches.tsx";
 import Store from "@/pages/Store.tsx";
 import Settings from "@/pages/Settings.tsx";
 import { fetcher } from "@/util/swr";
-import { GooeyToaster } from "goey-toast";
-import "goey-toast/styles.css";
+import { AppToaster } from "@/util/toast";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import {
@@ -68,7 +67,7 @@ const AppShell = () => {
 				{/* Corner placement — a bottom-centred toast would land
 				    squarely on top of the full-width
 				    "Check for Updates" button at the bottom of the About page. */}
-				<GooeyToaster position="bottom-right" theme="dark" preset="smooth" closeButton="top-right" />
+				<AppToaster />
 				<AlertContainer>
 					<RouterProvider
 						routes={[

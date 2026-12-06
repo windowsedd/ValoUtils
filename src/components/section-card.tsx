@@ -178,7 +178,8 @@ export const PageTabs = <T extends string>({
 	onChange,
 	label,
 }: {
-	tabs: { id: T; label: string; icon?: ReactNode }[];
+	/** `count` adds a small number after the label (e.g. Lock order 3). */
+	tabs: { id: T; label: string; icon?: ReactNode; count?: number }[];
 	value: T | null;
 	onChange: (id: T) => void;
 	label: string;
@@ -202,6 +203,11 @@ export const PageTabs = <T extends string>({
 				>
 					{tab.icon && <span className="text-[13px] [&_svg]:block">{tab.icon}</span>}
 					{tab.label}
+					{tab.count !== undefined && (
+						<span className="min-w-4.5 rounded-full bg-(--control) px-1.5 text-center font-mono text-[10px] leading-4 text-(--text-secondary) [font-variant-numeric:tabular-nums]">
+							{tab.count}
+						</span>
+					)}
 				</button>
 			);
 		})}

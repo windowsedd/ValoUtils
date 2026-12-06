@@ -5,8 +5,9 @@ import type { SavedHistoryAccount } from "./use-saved-history-accounts";
 const shortId = (puuid: string) => `${puuid.slice(0, 8)}…`;
 
 /**
- * Sidebar for the History tab: which room of a saved match to read (Team or
- * All), above the saved-match list it is given.
+ * Side panel for the History tab: whose saved chat is shown (a picker once more
+ * than one account has some) above the saved-match list it is given. Team/All
+ * is chosen in the tabs over the thread, next to the scoreboard.
  */
 export const ChatHistoryPanel = ({
 	title,
@@ -14,8 +15,6 @@ export const ChatHistoryPanel = ({
 	accounts = [],
 	selectedAccount = "",
 	onAccountChange,
-	room,
-	onRoomChange,
 	labels,
 	children,
 }: {
@@ -26,23 +25,17 @@ export const ChatHistoryPanel = ({
 	accounts?: SavedHistoryAccount[];
 	selectedAccount?: string;
 	onAccountChange?: (puuid: string) => void;
-	room: "team" | "all";
-	onRoomChange: (room: "team" | "all") => void;
 	labels: {
-		team: string;
-		all: string;
-		room: string;
 		owner: string;
 		account: string;
 		matchCount: (count: number) => string;
 	};
 	children: ReactNode;
 }) => (
-	<aside aria-label={title} data-chat-history-panel="" className="flex w-[268px] shrink-0 flex-col border-r border-(--line) bg-(--panel)">
-		<div className="shrink-0 px-3 pb-1 pt-3">
-			<h2 className="text-[13px] font-semibold text-(--text-primary)">{title}</h2>
+	<aside aria-label={title} data-chat-history-panel="" className="flex min-h-0 flex-1 flex-col">
+		<div className="shrink-0 px-2.5">
 			{accounts.length > 1 && onAccountChange ? (
-				<div data-history-accounts="" className="mt-2">
+				<div data-history-accounts="">
 					<SelectMenu
 						value={selectedAccount}
 						onChange={onAccountChange}
@@ -57,30 +50,11 @@ export const ChatHistoryPanel = ({
 				</div>
 			) : (
 				owner && (
-					<p data-history-owner="" className="mt-0.5 truncate text-[11px] text-(--text-muted)" title={owner}>
+					<p data-history-owner="" className="truncate px-1 text-[11px] text-(--text-muted)" title={owner}>
 						{labels.owner} <span className="font-medium text-(--text-secondary)">{owner}</span>
 					</p>
 				)
 			)}
-			<div role="radiogroup" aria-label={labels.room} className="mt-2 grid grid-cols-2 gap-0.5 rounded-[7px] border border-(--border) bg-(--control) p-0.5">
-				{(["team", "all"] as const).map((id) => {
-					const active = room === id;
-					return (
-						<button
-							key={id}
-							type="button"
-							role="radio"
-							aria-checked={active}
-							onClick={() => onRoomChange(id)}
-							className={`h-6 rounded-[5px] text-[11px] font-medium outline-none transition-colors duration-150 focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] ${
-								active ? "bg-(--surface) text-(--text-primary)" : "text-(--text-muted) hover:text-(--text-secondary)"
-							}`}
-						>
-							{labels[id]}
-						</button>
-					);
-				})}
-			</div>
 		</div>
 		{children}
 	</aside>

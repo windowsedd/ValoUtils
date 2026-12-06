@@ -3,7 +3,11 @@ import {
   acceptedBloomlineDetail,
   actLevelProgress,
   activeActEndMillis,
+  agentAccent,
   bloomlineAgentRows,
+  defaultRewardStage,
+  rewardLineFill,
+  sortBloomlineRows,
   cumulativeMpForActLevel,
   formatActCountdown,
   masteryRewardTrack,
@@ -95,5 +99,52 @@ describe("Bloomline Act Levels and Portrait Upgrades", () => {
       [30, false, 5],
     ]);
     expect(masteryRewardTrack(null).every((stage) => !stage.reached)).toBe(true);
+  });
+});
+
+describe("Bloomline list order and reward line", () => {
+  const row = (agentId: string, level: number | null, longLevel: number | null): BloomlineAgent => ({
+    agentId,
+    level,
+    previousLevel: null,
+    longLevel,
+    points: null,
+    stats: null,
+  });
+  const rows = [row("sage", 2, 6), row("jett", 5, 17), row("omen", 9, null), row("sova", 7, 17)];
+  const names = new Map([
+    ["sage", "Sage"],
+    ["jett", "Jett"],
+    ["omen", "Omen"],
+    ["sova", "Sova"],
+  ]);
+
+  test("sorts by lifetime, act level or name with unknowns last", () => {
+    expect(sortBloomlineRows(rows, "lifetime", names).map((r) => r.agentId)).toEqual(["sova", "jett", "sage", "omen"]);
+    expect(sortBloomlineRows(rows, "act", names).map((r) => r.agentId)).toEqual(["omen", "sova", "jett", "sage"]);
+    expect(sortBloomlineRows(rows, "name", names).map((r) => r.agentId)).toEqual(["jett", "omen", "sage", "sova"]);
+  });
+
+  test("opens on the next unreached stage and places the level on the line", () => {
+    expect(defaultRewardStage(masteryRewardTrack(17))).toBe(20);
+    expect(defaultRewardStage(masteryRewardTrack(null))).toBe(5);
+    expect(defaultRewardStage(masteryRewardTrack(31))).toBe(30);
+    const stages = masteryRewardTrack(17);
+    expect(rewardLineFill(17, stages)).toBeCloseTo(0.48);
+    expect(rewardLineFill(2, stages)).toBe(0);
+    expect(rewardLineFill(40, stages)).toBe(1);
+    expect(rewardLineFill(null, stages)).toBe(0);
+  });
+});
+
+describe("agent accent", () => {
+  test("picks the brightest gradient colour and lifts dark ones", () => {
+    expect(agentAccent(["101010ff", "e0e0e0ff"])).toBe("#e0e0e0");
+    expect(agentAccent(undefined, "#123456")).toBe("#123456");
+    expect(agentAccent(["nope"], "#123456")).toBe("#123456");
+    const dark = agentAccent(["0f2434ff", "1f4d63ff"]);
+    expect(dark).not.toBe("#1f4d63");
+    const value = parseInt(dark.slice(1, 3), 16) + parseInt(dark.slice(3, 5), 16) + parseInt(dark.slice(5, 7), 16);
+    expect(value).toBeGreaterThan(0x1f + 0x4d + 0x63);
   });
 });

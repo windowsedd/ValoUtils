@@ -33,9 +33,13 @@ const PARTY_DOCUMENT_TTL: Duration = Duration::from_secs(3 * 60);
 /// select, so the player document is reused until this heartbeat. A dodge or a
 /// match start is noticed on the next one, or sooner if coregame answers first.
 const PREGAME_PLAYER_HEARTBEAT: Duration = Duration::from_secs(3 * 60);
-/// Agent locks change during select, so the match document stays live, but not
-/// on every 5s tick. A fresh copy covers the next poll window.
-const PREGAME_MATCH_TTL: Duration = Duration::from_secs(10);
+/// Agent locks change during select, so the match document stays live. Riot
+/// sends no lock time, so how precisely a lock (and an instalock) is timed is
+/// this refresh interval; the page polls every 2 s during agent select.
+const PREGAME_MATCH_TTL: Duration = Duration::from_secs(2);
+/// How recent a party-screen snapshot must be for the following agent select to
+/// count as watched from its start (lobby polls run every 5 s).
+const PARTY_TO_PREGAME_WINDOW: Duration = Duration::from_secs(15);
 const LIVE_PD_TIMEOUT: Duration = Duration::from_secs(2);
 const PUBLIC_UNAVAILABLE_ERROR: &str = "unavailable";
 
@@ -276,11 +280,20 @@ struct AgentLockTracker {
     match_id: String,
     locks: HashSet<(String, String)>,
     events: Vec<Value>,
+    /// When this agent select was first seen (Unix ms).
+    first_seen_at: i64,
+    /// ValoUtils was already watching when the match was found (the previous
+    /// snapshot was the party screen), so `first_seen_at` is close to the real
+    /// start of agent select and lock times can be measured from it.
+    watched_from_start: bool,
 }
 
+/// A lock seen this soon after agent select began counts as an instalock.
+pub(crate) const FAST_LOCK_MS: i64 = 5_000;
+
 impl AgentLockTracker {
-    fn observe(&mut self, match_id: &str, players: &[Value]) -> Vec<(String, String)> {
-        self.observe_at(match_id, players, chrono_millis())
+    fn observe(&mut self, match_id: &str, players: &[Value], watched_from_start: bool) -> Vec<(String, String)> {
+        self.observe_at(match_id, players, chrono_millis(), watched_from_start)
     }
 
     fn observe_at(
@@ -288,6 +301,7 @@ impl AgentLockTracker {
         match_id: &str,
         players: &[Value],
         observed_at: i64,
+        watched_from_start: bool,
     ) -> Vec<(String, String)> {
         let match_id = match_id.trim().to_ascii_lowercase();
         if match_id.is_empty() {
@@ -297,7 +311,15 @@ impl AgentLockTracker {
             self.match_id = match_id;
             self.locks.clear();
             self.events.clear();
+            self.first_seen_at = observed_at;
+            self.watched_from_start = watched_from_start;
         }
+        // Riot sends the lock state, never the lock time. A lock is timed from
+        // the first sight of this agent select, and only when ValoUtils was
+        // watching as it began; otherwise it may have happened any time before.
+        let after_ms = self
+            .watched_from_start
+            .then(|| (observed_at - self.first_seen_at).max(0));
 
         let mut observed = Vec::new();
         for player in players {
@@ -334,6 +356,10 @@ impl AgentLockTracker {
                     "observedAt": observed_at,
                     "playerId": lock.0,
                     "agentId": lock.1,
+                    // Ms after agent select began, or null when ValoUtils
+                    // wasn't watching from the start ("before you looked").
+                    "afterMs": after_ms,
+                    "fast": after_ms.is_some_and(|ms| ms <= FAST_LOCK_MS),
                 }));
                 observed.push(lock);
             }
@@ -432,6 +458,16 @@ impl LiveCache {
 
     pub(crate) fn recent_snapshot(&self) -> Option<Value> {
         self.recent_snapshot_at(Instant::now())
+    }
+
+    /// The last snapshot, taken moments ago, was the party screen: ValoUtils
+    /// was watching when a match was found, so agent select is seen as it starts.
+    fn was_on_party_screen(&self, now: Instant) -> bool {
+        let guard = self.last_snapshot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_ref().is_some_and(|(stored_at, payload)| {
+            now.duration_since(*stored_at) <= PARTY_TO_PREGAME_WINDOW
+                && payload.get("state").and_then(Value::as_str) == Some(LiveState::Party.as_str())
+        })
     }
 }
 
@@ -585,7 +621,7 @@ fn extract_match_context(state: LiveState, source: &Value, match_id: Option<&str
             .iter()
             .find_map(|pointer| source.pointer(pointer).and_then(Value::as_str))
     };
-    json!({
+    let mut context = json!({
         "id": match_id,
         "mapId": string(&["/MapID", "/MapId", "/CustomGameData/Settings/Map"]),
         "modeId": string(&["/ModeID", "/ModeId", "/GameMode", "/Mode", "/CustomGameData/Settings/Mode"]),
@@ -599,7 +635,21 @@ fn extract_match_context(state: LiveState, source: &Value, match_id: Option<&str
                 party_state.eq_ignore_ascii_case("MATCHMAKING")
                     || party_state.eq_ignore_ascii_case("MATCHMADE_GAME_STARTING")
             }),
-    })
+    });
+    // Agent select only: when its countdown ends (Unix ms, stamped at fetch)
+    // and how many of the enemy team have locked (Riot hides which agents).
+    if state == LiveState::PreGame {
+        for (key, field) in [
+            ("phaseEndsAt", "_phaseEndsAtMs"),
+            ("enemyLockCount", "EnemyTeamLockCount"),
+            ("enemyTeamSize", "EnemyTeamSize"),
+        ] {
+            if let Some(value) = source.get(field).filter(|value| value.is_number()) {
+                context[key] = value.clone();
+            }
+        }
+    }
+    context
 }
 
 fn summarize_teams(players: &[Value]) -> Vec<Value> {
@@ -929,6 +979,18 @@ async fn fresh_pregame_player(
     }
 }
 
+/// Riot gives agent select's time left as of the request; a cached copy would
+/// drift, so the end time (Unix ms) is worked out once, at fetch.
+fn stamp_phase_end(document: &mut Value, fetched_at_ms: i64) {
+    let remaining_ns = document
+        .get("PhaseTimeRemainingNS")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if remaining_ns > 0 && document.is_object() {
+        document["_phaseEndsAtMs"] = json!(fetched_at_ms + remaining_ns / 1_000_000);
+    }
+}
+
 /// The pregame match document, reused inside its TTL for this match id.
 ///
 /// A throttle serves the last copy of this match. A failed fetch is not stored.
@@ -945,7 +1007,8 @@ async fn fresh_pregame_match(
     }
 
     match api.pregame_get_match(match_id).await {
-        Ok(document) => {
+        Ok(mut document) => {
+            stamp_phase_end(&mut document, chrono_millis());
             *cache.pregame_match.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some((now, match_id.to_string(), document.clone()));
             Ok(document)
@@ -1310,6 +1373,8 @@ fn players_from_raw(
                 "gameName": game_name,
                 "tagLine": tag_line,
                 "teamId": raw.get("TeamID"),
+                // Agent select: "locked", "selected" (hovering) or "" (nothing picked).
+                "selection": raw.get("CharacterSelectionState").and_then(Value::as_str).map(str::to_ascii_lowercase),
                 "characterId": character_id,
                 "cardId": identity.get("PlayerCardID"),
                 "level": if hide_level { Value::Null } else { identity.get("AccountLevel").cloned().unwrap_or(Value::Null) },
@@ -1765,11 +1830,12 @@ async fn detect_state(
             // delay the timestamp. Riot exposes the selection state, not the
             // actual lock time; the logger timestamps this first observation.
             let roster = build_pregame_roster(&match_data, None, None, puuid);
+            let watched_from_start = cache.was_on_party_screen(Instant::now());
             let locks = cache
                 .agent_locks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .observe(match_id, &roster.players);
+                .observe(match_id, &roster.players, watched_from_start);
             for (player, agent) in locks {
                 log::info!("Agent lock observed: match={match_id} player={player} agent={agent}");
             }
@@ -1921,6 +1987,21 @@ pub async fn live_game_fetch(
             extract_match_context(detected.state, &match_data, detected.match_id.as_deref());
         if enemies_hidden {
             match_context["enemiesHidden"] = json!(true);
+        }
+        // Riot's match APIs carry no live score; your own chat presence does
+        // (a local Riot Client request, as `/ask` reads it). Capped so it can
+        // never hold up the roster.
+        if detected.state == LiveState::CoreGame {
+            let score = tokio::time::timeout(
+                Duration::from_secs(2),
+                super::friends::fetch_own_match_score(&riot),
+            )
+            .await
+            .ok()
+            .flatten();
+            if let Some((ally, enemy)) = score {
+                match_context["score"] = json!({ "ally": ally, "enemy": enemy });
+            }
         }
         let player_count = players.len();
         let early = finish_live_snapshot(
@@ -2551,7 +2632,7 @@ mod tests {
         // A player without a confirmed team must not add an event either.
         roster.players.push(locked("unknown"));
         let mut tracker = AgentLockTracker::default();
-        let logged = tracker.observe_at("match", &roster.players, 1_000);
+        let logged = tracker.observe_at("match", &roster.players, 1_000, false);
         assert_eq!(
             logged,
             vec![
@@ -2566,7 +2647,7 @@ mod tests {
         assert!(!logged.iter().any(|(id, _)| id == "unknown"));
         assert!(events.iter().all(|event| event["playerId"] != "unknown"));
         assert!(tracker
-            .observe_at("match", &roster.players, 5_000)
+            .observe_at("match", &roster.players, 5_000, false)
             .is_empty());
         assert_eq!(tracker.events_for(Some("match")), events);
     }
@@ -2577,8 +2658,8 @@ mod tests {
         let players = vec![json!({
             "Subject": "player", "CharacterID": "agent", "CharacterSelectionState": "locked", "TeamID": "Ally"
         })];
-        tracker.observe_at("match-1", &players, 1_000);
-        tracker.observe_at("match-1", &players, 5_000);
+        tracker.observe_at("match-1", &players, 1_000, false);
+        tracker.observe_at("match-1", &players, 5_000, false);
         let events = tracker.events_for(Some("MATCH-1"));
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["observedAt"], 1_000);
@@ -2588,12 +2669,46 @@ mod tests {
         assert!(tracker.events_for(None).is_empty());
         assert!(tracker.events_for(Some("match-2")).is_empty());
 
-        tracker.observe_at("match-2", &players, 9_000);
+        tracker.observe_at("match-2", &players, 9_000, false);
         let next = tracker.events_for(Some("match-2"));
         assert_eq!(next.len(), 1);
         assert_eq!(next[0]["observedAt"], 9_000);
         assert_ne!(events[0]["id"], next[0]["id"]);
         assert!(tracker.events_for(Some("match-1")).is_empty());
+    }
+
+    #[test]
+    fn locks_are_timed_from_the_start_only_when_watched_from_it() {
+        let ally = |subject: &str, state: &str| {
+            json!({ "Subject": subject, "CharacterID": "agent", "CharacterSelectionState": state, "TeamID": "Ally" })
+        };
+        let mut tracker = AgentLockTracker::default();
+        // First sight at 10 s: one ally has already locked (an instalock, as
+        // ValoUtils was on the party screen when the match was found).
+        tracker.observe_at("m", &[ally("fast", "locked"), ally("slow", "selected")], 10_000, true);
+        tracker.observe_at("m", &[ally("fast", "locked"), ally("slow", "locked")], 32_000, true);
+        let events = tracker.events_for(Some("m"));
+        assert_eq!(events[0]["afterMs"], 0);
+        assert_eq!(events[0]["fast"], true);
+        assert_eq!(events[1]["afterMs"], 22_000);
+        assert_eq!(events[1]["fast"], false);
+
+        // Opened mid-select: no time is guessed, so nothing counts as fast.
+        let mut late = AgentLockTracker::default();
+        late.observe_at("n", &[ally("someone", "locked")], 50_000, false);
+        let events = late.events_for(Some("n"));
+        assert!(events[0]["afterMs"].is_null());
+        assert_eq!(events[0]["fast"], false);
+    }
+
+    #[test]
+    fn agent_select_end_is_stamped_at_fetch() {
+        let mut document = json!({ "PhaseTimeRemainingNS": 42_500_000_000_i64 });
+        stamp_phase_end(&mut document, 1_000_000);
+        assert_eq!(document["_phaseEndsAtMs"], 1_042_500);
+        let mut over = json!({ "PhaseTimeRemainingNS": 0 });
+        stamp_phase_end(&mut over, 1_000_000);
+        assert!(over.get("_phaseEndsAtMs").is_none());
     }
 
     #[test]
@@ -2606,21 +2721,21 @@ mod tests {
             "TeamID": "Ally"
         });
         assert!(tracker
-            .observe("match-1", std::slice::from_ref(&player))
+            .observe("match-1", std::slice::from_ref(&player), false)
             .is_empty());
 
         player["CharacterSelectionState"] = json!("locked");
         assert_eq!(
-            tracker.observe("match-1", std::slice::from_ref(&player)),
+            tracker.observe("match-1", std::slice::from_ref(&player), false),
             vec![("player-1".to_string(), "agent-1".to_string())]
         );
         assert!(tracker
-            .observe("match-1", std::slice::from_ref(&player))
+            .observe("match-1", std::slice::from_ref(&player), false)
             .is_empty());
         // Missing players in a partial response must not make a later poll
         // report the same lock again.
-        assert!(tracker.observe("match-1", &[]).is_empty());
-        assert!(tracker.observe("match-1", &[player]).is_empty());
+        assert!(tracker.observe("match-1", &[], false).is_empty());
+        assert!(tracker.observe("match-1", &[player], false).is_empty());
     }
 
     #[test]
@@ -2630,9 +2745,9 @@ mod tests {
             json!({ "Subject": "one", "CharacterID": "agent", "CharacterSelectionState": "locked", "TeamID": "Ally" }),
             json!({ "Subject": "two", "CharacterID": "agent", "CharacterSelectionState": "locked", "TeamID": "Ally" }),
         ];
-        assert_eq!(tracker.observe("match-1", &players).len(), 2);
-        assert!(tracker.observe("match-1", &players).is_empty());
-        assert_eq!(tracker.observe("match-2", &players).len(), 2);
+        assert_eq!(tracker.observe("match-1", &players, false).len(), 2);
+        assert!(tracker.observe("match-1", &players, false).is_empty());
+        assert_eq!(tracker.observe("match-2", &players, false).len(), 2);
     }
 
     #[test]
@@ -2648,9 +2763,9 @@ mod tests {
             json!({ "Subject": "empty-agent", "CharacterID": "", "CharacterSelectionState": "locked", "TeamID": "Ally" }),
             json!({ "Subject": "no-agent", "CharacterID": "00000000-0000-0000-0000-000000000000", "CharacterSelectionState": "locked", "TeamID": "Ally" }),
         ];
-        assert!(tracker.observe("match-1", &players).is_empty());
+        assert!(tracker.observe("match-1", &players, false).is_empty());
         let valid = json!({ "Subject": "stub", "CharacterID": "agent", "CharacterSelectionState": "locked", "TeamID": "Ally" });
-        assert_eq!(tracker.observe("match-1", &[valid]).len(), 1);
+        assert_eq!(tracker.observe("match-1", &[valid], false).len(), 1);
     }
 
     #[test]
@@ -2659,17 +2774,17 @@ mod tests {
         let mut player = json!({ "Subject": "PLAYER", "CharacterID": "AGENT", "CharacterSelectionState": "LOCKED", "TeamID": "Ally" });
         assert_eq!(
             tracker
-                .observe("MATCH", std::slice::from_ref(&player))
+                .observe("MATCH", std::slice::from_ref(&player), false)
                 .len(),
             1
         );
         player["Subject"] = json!("player");
         player["CharacterID"] = json!("agent");
         assert!(tracker
-            .observe("match", std::slice::from_ref(&player))
+            .observe("match", std::slice::from_ref(&player), false)
             .is_empty());
         player["CharacterID"] = json!("another-agent");
-        assert_eq!(tracker.observe("match", &[player]).len(), 1);
+        assert_eq!(tracker.observe("match", &[player], false).len(), 1);
     }
 
     #[test]
@@ -3006,7 +3121,7 @@ mod tests {
     #[test]
     fn a_pregame_match_document_is_reused_inside_its_ttl_for_the_same_match() {
         let now = Instant::now();
-        assert!(pregame_match_is_fresh(now, "match-1", "match-1", now + Duration::from_secs(9)));
+        assert!(pregame_match_is_fresh(now, "match-1", "match-1", now + Duration::from_secs(1)));
         assert!(!pregame_match_is_fresh(
             now,
             "match-1",

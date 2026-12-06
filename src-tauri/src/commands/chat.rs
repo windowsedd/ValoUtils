@@ -53,6 +53,14 @@ pub(crate) fn ensure_chat_forwarders(app: &AppHandle) {
                                 log::warn!("{error}");
                             }
                         }
+                        // Players marked with /rage get the calm reply.
+                        super::rage::on_room_message(
+                            &message_app,
+                            &message.conversation_id,
+                            &message.sender,
+                            &message.body,
+                            message.is_self,
+                        );
                         let _ = message_app.emit("chat:message", payload);
                     }
                 }
@@ -188,7 +196,7 @@ fn normalize_conversation_map(payload: &Value) -> HashMap<String, String> {
     map
 }
 
-fn channel_for_cid(cid: &str) -> &'static str {
+pub(crate) fn channel_for_cid(cid: &str) -> &'static str {
     let value = cid.to_lowercase();
     if value.contains("@ares-parties.") {
         "party"

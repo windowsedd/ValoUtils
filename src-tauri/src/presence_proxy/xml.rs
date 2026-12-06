@@ -380,9 +380,13 @@ pub fn extract_presence_match_state(stanza: &str) -> Option<PresenceMatchState> 
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
     };
+    // Current clients nest the score under partyPresenceData; older ones put
+    // it at the root.
     let score = |key: &str| {
         payload
-            .get(key)
+            .get("partyPresenceData")
+            .and_then(|party| party.get(key))
+            .or_else(|| payload.get(key))
             .and_then(|value| value.as_u64())
             .and_then(|value| u32::try_from(value).ok())
     };
@@ -1209,6 +1213,12 @@ mod tests {
             .as_deref(),
             Some("PREGAME")
         );
+        // Current clients send the score inside partyPresenceData.
+        let nested = state_of(json!({
+            "matchPresenceData": { "sessionLoopState": "INGAME" },
+            "partyPresenceData": { "partyOwnerMatchScoreAllyTeam": 9, "partyOwnerMatchScoreEnemyTeam": 4 }
+        }));
+        assert_eq!((nested.ally_score, nested.enemy_score), (Some(9), Some(4)));
     }
 
     #[test]

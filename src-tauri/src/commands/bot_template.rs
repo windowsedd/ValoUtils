@@ -923,6 +923,56 @@ fn team_sides(snapshot: &TemplateSnapshot) -> (Vec<&TemplatePlayer>, Vec<&Templa
         .partition(|player| player.team_id == me.team_id)
 }
 
+/// The agent of the newest match in a player's recent stats (`history`).
+fn latest_agent_id(stats: &Value) -> Option<String> {
+    stats
+        .get("history")
+        .and_then(Value::as_array)?
+        .iter()
+        .max_by_key(|game| game.get("startMillis").and_then(Value::as_u64).unwrap_or(0))
+        .and_then(|game| game.get("agentId").and_then(Value::as_str))
+        .map(str::to_ascii_lowercase)
+        .filter(|id| !id.is_empty())
+}
+
+/// A one-player roster of the signed-in account from its career: Riot ID, this
+/// act's rank and RR, account level. Used when the Live Game roster has no
+/// "you" (VALORANT closed, or no roster yet), so `{{my_…}}` still answer instead
+/// of all reading N/A. Recent stats then come from competitive history.
+fn self_snapshot_from_career(career: &Value) -> Option<TemplateSnapshot> {
+    let puuid = career.get("puuid").and_then(Value::as_str)?.trim();
+    if puuid.is_empty() {
+        return None;
+    }
+    let (game_name, tag_line) = career
+        .get("riotId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.split_once('#'))
+        .unwrap_or_default();
+    let current = career.get("currentSeasonId").and_then(Value::as_str).unwrap_or_default();
+    let season = career
+        .get("competitiveSeasons")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|season| !current.is_empty() && season.get("seasonId").and_then(Value::as_str) == Some(current));
+    let number = |key: &str| season.and_then(|season| season.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    TemplateSnapshot::from_value(&serde_json::json!({
+        "success": true,
+        "state": "idle",
+        "match": { "queueId": "competitive" },
+        "players": [{
+            "puuid": puuid,
+            "gameName": game_name,
+            "tagLine": tag_line,
+            "currentTier": number("tier"),
+            "currentRR": number("rankedRating"),
+            "level": career.pointer("/accountLevel/level"),
+            "isSelf": true,
+        }],
+    }))
+}
+
 fn values_from_context(
     snapshot: &TemplateSnapshot,
     recent: &HashMap<String, Value>,
@@ -987,7 +1037,14 @@ fn values_from_context(
         if let Some(name) = riot_id(me) {
             values.insert("my_name".into(), name);
         }
-        if let Some(agent) = labels.agents.get(&me.character_id) {
+        // Out of a match there is no agent pick: use your latest match's agent.
+        let agent = labels.agents.get(&me.character_id).or_else(|| {
+            recent
+                .get(&me.puuid)
+                .and_then(latest_agent_id)
+                .and_then(|id| labels.agents.get(&id))
+        });
+        if let Some(agent) = agent {
             values.insert("my_agent".into(), agent.clone());
         }
         values.insert("my_rank".into(), rank_label(me.current_tier).into());
@@ -1249,7 +1306,34 @@ pub(crate) async fn resolve_custom_messages(
         return Ok(expand_ai_messages(messages.to_vec()).await);
     }
     let deadline = tokio::time::Instant::now() + TEMPLATE_RESOLUTION_TIMEOUT;
-    let Some(snapshot) = load_snapshot(app, deadline, wants_enemy_data(&plan)).await else {
+    // With VALORANT closed no roster is coming, so don't spend the retry budget
+    // waiting for one; the last stored roster is all there is.
+    let snapshot = if super::riot_launch::valorant_running_async().await {
+        load_snapshot(app, deadline, wants_enemy_data(&plan)).await
+    } else {
+        app.state::<live::LiveCache>()
+            .recent_snapshot()
+            .as_ref()
+            .and_then(TemplateSnapshot::from_value)
+    };
+    // `{{my_…}}` with no "you" on that roster (e.g. `.me` from the menus or with
+    // the game closed): answer from your career rather than with N/A.
+    let wants_self = plan.variables.iter().any(|id| id.starts_with("my_"));
+    let has_self = snapshot
+        .as_ref()
+        .is_some_and(|snapshot| snapshot.players.iter().any(|player| player.is_self));
+    let snapshot = if wants_self && !has_self {
+        tokio::time::timeout_at(deadline, super::quick_stats::career(app))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .as_ref()
+            .and_then(self_snapshot_from_career)
+            .or(snapshot)
+    } else {
+        snapshot
+    };
+    let Some(snapshot) = snapshot else {
         return Ok(expand_ai_messages(
             messages
                 .iter()
@@ -2111,6 +2195,46 @@ mod tests {
     fn preserves_undotted_server_and_omits_missing_server() {
         assert_eq!(normalize_server("local-pod"), "local-pod");
         assert_eq!(normalize_server(""), "");
+    }
+
+    #[test]
+    fn my_values_come_from_the_career_when_no_roster_has_you() {
+        let career = serde_json::json!({
+            "success": true,
+            "puuid": "ME",
+            "riotId": "Me#TW",
+            "currentSeasonId": "act-2",
+            "competitiveSeasons": [
+                { "seasonId": "act-1", "tier": 12, "rankedRating": 10 },
+                { "seasonId": "act-2", "tier": 18, "rankedRating": 62 }
+            ],
+            "accountLevel": { "level": 184, "xp": 10 }
+        });
+        let snapshot = self_snapshot_from_career(&career).expect("career roster");
+        assert_eq!(snapshot.queue_id, "competitive");
+        let recent = HashMap::from([(
+            "me".to_string(),
+            serde_json::json!({
+                "matches": 2, "kills": 40, "deaths": 20, "assists": 10, "wins": 1,
+                "acs": 250.0, "dpr": 150.0,
+                "history": [
+                    { "startMillis": 1, "agentId": "OLD" },
+                    { "startMillis": 2, "agentId": "NEW" }
+                ]
+            }),
+        )]);
+        let labels = ContentLabels {
+            agents: HashMap::from([("new".to_string(), "Jett".to_string()), ("old".to_string(), "Sage".to_string())]),
+            ..ContentLabels::default()
+        };
+        let values = values_from_context(&snapshot, &recent, &labels);
+        assert_eq!(values["my_name"], "Me#TW");
+        assert_eq!(values["my_rank"], rank_label(18));
+        assert_eq!(values["my_rr"], "62");
+        assert_eq!(values["my_level"], "184");
+        assert_eq!(values["my_agent"], "Jett");
+        assert_eq!(values["my_kd"], "2");
+        assert!(self_snapshot_from_career(&serde_json::json!({ "success": true })).is_none());
     }
 }
 

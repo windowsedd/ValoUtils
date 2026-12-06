@@ -10,7 +10,6 @@
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "framer-motion": "^14.0.0",
-        "goey-toast": "^0.5.0",
         "i18next": "^26.3.6",
         "imurmurhash": "0.1.4",
         "minimatch": "^10.2.6",
@@ -21,6 +20,7 @@
         "react-dom": "^19.2.8",
         "react-i18next": "^17.0.11",
         "react-icons": "^5.7.0",
+        "sonner": "2.0.8",
         "swagger-ui-react": "^5.32.12",
         "swr": "^2.5.0",
         "tailwind-merge": "^3.6.0",
@@ -603,8 +603,6 @@
     "get-nonce": ["get-nonce@1.0.1", "", {}, "sha512-FJhYRoDaiatfEkUK8HKlicmu/3SGFD51q3itKDGoSTysQJBnfOcxU5GxnhE1E6soB76MbT0MBtnKJuXyAx+96Q=="],
 
     "get-proto": ["get-proto@1.0.1", "", { "dependencies": { "dunder-proto": "^1.0.1", "es-object-atoms": "^1.0.0" } }, "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g=="],
-
-    "goey-toast": ["goey-toast@0.5.0", "", { "dependencies": { "sonner": "^2.0.7" }, "peerDependencies": { "framer-motion": ">=10.0.0", "react": ">=18.0.0", "react-dom": ">=18.0.0" }, "bin": { "goey-toast": "bin/cli.mjs" } }, "sha512-g6r9PyaUmaZy4Bv7h0CJksOC9VASXtMWxwBZjLgQuz8ZA5/S/uKpDdxgPP/tV22ZzyUatjuieAITIdsHfArtWg=="],
 
     "gopd": ["gopd@1.2.0", "", {}, "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg=="],
 

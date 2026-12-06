@@ -547,6 +547,11 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
     (&["dodge"], &["/dodge", "Leaves agent select. Only runs when whispered to me."]),
     (&["party"], &["/party join <code or link>   /party leave", "Joins a party by invite code, or leaves your party."]),
     (&["code"], &["/code create", "Creates your party's invite code and link, sent only to you."]),
+    (&["rage"], &[
+        "/rage <name or agent>   /rage off <name>   /rage",
+        "Posts your calm reply once to someone raging, then answers them",
+        "up to 2 more times (60 s apart) and tells you when they rage again.",
+    ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",
         "Sets how friends see you. $enable / $disable turn the masking on or off.",
@@ -559,8 +564,9 @@ const HELP_OVERVIEW: &[&str] = &[
     "Match: /who /met /rr /last /tran",
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
+    "Rage: /rage <name or agent> replies calmly to a raging player",
     "Presence: $online $offline $mobile $status",
-    "In party/team/all chat: /tran /who /met /rr /last /help and $ commands.",
+    "In party/team/all chat: /tran /who /met /rr /last /rage /help and $ commands.",
     "Details: /help <command>, e.g. /help tran",
 ];
 
@@ -583,15 +589,20 @@ pub fn help_lines(topic: Option<&str>) -> Vec<String> {
 /// Not reserved: players saved custom triggers with these names (a `.last`
 /// that runs `.tran team 3` is common) before they existed, so a saved trigger
 /// wins wherever both match.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuickCommand {
     Who,
     Rr,
     Last,
     Met,
+    /// `/rage <player>`, `/rage off <player>`, `/rage` (list): see `commands::rage`.
+    Rage(String),
 }
 
 pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
+    if let Some(rest) = command_rest(input, "rage") {
+        return Some(QuickCommand::Rage(rest.to_string()));
+    }
     [
         ("who", QuickCommand::Who),
         ("rr", QuickCommand::Rr),

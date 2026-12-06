@@ -67,7 +67,8 @@ export type MapAsset = {
   splash: string | null;
   minimap?: MinimapAsset | null;
 };
-export type WeaponAsset = { name: Localized; killIcon: string | null };
+/** `icon` is the standard (default skin) picture, the fallback for a skin with no art. */
+export type WeaponAsset = { name: Localized; killIcon: string | null; icon?: string | null };
 export type SeasonAsset = { label: string; startMillis: number; endMillis: number };
 export type EventAsset = { startMillis: number; endMillis: number };
 export type BundleAsset = { name: Localized; icon: string | null; verticalPromo: string | null };
@@ -236,6 +237,7 @@ export const getWeapons = (): Promise<Map<string, WeaponAsset>> => {
           map.set(w.uuid.toLowerCase(), {
             name: w.displayName,
             killIcon: w.killStreamIcon ?? w.displayIcon ?? null,
+            icon: w.displayIcon ?? null,
           });
         }
         return map;

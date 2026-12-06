@@ -58,6 +58,8 @@ fn riot_client_exe() -> Result<PathBuf, String> {
 const RIOT_CLIENT_IMAGE: &str = "riotclientservices.exe";
 /// The game itself; the Riot Client alone doesn't mean anyone is playing.
 const VALORANT_IMAGE: &str = "valorant-win64-shipping.exe";
+/// The game's launcher stub, which runs before the shipping process appears.
+const VALORANT_LAUNCHER_IMAGE: &str = "valorant.exe";
 
 /// Every running process's image name, lowercased, from one `tasklist` call.
 fn running_images() -> String {
@@ -170,12 +172,25 @@ fn effective_target(args: &[String]) -> (String, String) {
 /// How long a launch is looked after; signing in can take a while.
 const LAUNCH_WATCH: Duration = Duration::from_secs(180);
 const LAUNCH_POLL: Duration = Duration::from_secs(3);
-/// After sign-in, how long the Riot Client gets to start the game by itself.
-const SELF_START_GRACE: Duration = Duration::from_secs(8);
+/// After sign-in, how long the Riot Client gets to start the game by itself
+/// before ValoUtils presses Play. The launcher stub counts as started, so a
+/// game that is on its way is never pressed again.
+const SELF_START_GRACE: Duration = Duration::from_secs(12);
+/// After pressing Play, how long until it is pressed once more.
+const PLAY_RETRY_AFTER: Duration = Duration::from_secs(25);
 
 /// Bumped by every new watch and by [`cancel_game_watch`]; a watch whose
 /// generation is no longer current stops without starting anything.
 static WATCH_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the game is on its way: its launcher stub (`VALORANT.exe`) or the
+/// game itself is running. Only processes count: the Riot Client can list a
+/// VALORANT session as soon as you sign in, before anything launches, and
+/// trusting that kept the fallback from ever pressing Play.
+async fn game_starting() -> bool {
+    let images = running_images_async().await;
+    image_listed(&images, VALORANT_IMAGE) || image_listed(&images, VALORANT_LAUNCHER_IMAGE)
+}
 
 /// Stops any pending [`watch_game_start`], so a game launch asked for earlier
 /// can't fire into a client that was since closed or opened on its own.
@@ -193,35 +208,46 @@ fn watch_game_start(app: AppHandle, product: String, patchline: String) {
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
         let mut signed_in_at: Option<Instant> = None;
+        let mut presses: Vec<Instant> = Vec::new();
+        log::info!("launch: waiting for the Riot Client to sign in and start {product}");
         while started.elapsed() < LAUNCH_WATCH {
             tokio::time::sleep(LAUNCH_POLL).await;
             if !current() {
                 log::info!("launch: dropped the pending {product} start");
                 return;
             }
-            if valorant_running_async().await {
-                log::info!("launch: {product} is running");
+            if game_starting().await {
+                log::info!(
+                    "launch: {product} started{}",
+                    if presses.is_empty() { " by the Riot Client" } else { " after ValoUtils pressed Play" }
+                );
                 return;
             }
             let riot = app.state::<RiotState>();
             let Some(signed_in) = signed_in_at else {
                 if crate::riot::client::get_tokens(&riot, true).await.is_ok() {
-                    log::info!("launch: Riot Client signed in; giving it a moment to start {product}");
+                    log::info!("launch: Riot Client signed in; giving it {} s to start {product}", SELF_START_GRACE.as_secs());
                     signed_in_at = Some(Instant::now());
                 }
                 continue;
             };
-            if signed_in.elapsed() < SELF_START_GRACE || !current() {
+            // Press Play after the grace period, and once more if the game
+            // still hasn't appeared well after that first press.
+            let due = match presses.last() {
+                None => signed_in.elapsed() >= SELF_START_GRACE,
+                Some(last) => presses.len() < 2 && last.elapsed() >= PLAY_RETRY_AFTER,
+            };
+            if !due || !current() {
                 continue;
             }
             let path = format!("/product-launcher/v1/products/{product}/patchlines/{patchline}");
             match crate::riot::client::send_internal_request(&riot, &path, reqwest::Method::POST, None).await {
-                Ok(_) => log::info!("launch: asked Riot Client to start {product} ({patchline})"),
+                Ok(_) => log::info!("launch: pressed Play for {product} ({patchline}), attempt {}", presses.len() + 1),
                 Err(error) => log::warn!("launch: Riot Client did not start {product} ({patchline}): {error}"),
             }
-            return;
+            presses.push(Instant::now());
         }
-        log::info!("launch: stopped waiting for {product} after {} s", LAUNCH_WATCH.as_secs());
+        log::warn!("launch: {product} did not start within {} s", LAUNCH_WATCH.as_secs());
     });
 }
 
@@ -1156,6 +1182,14 @@ pub async fn relay_diagnose(app: AppHandle) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_launcher_stub_counts_as_the_game_starting() {
+        assert!(image_listed("\"valorant.exe\",\"123\"", VALORANT_LAUNCHER_IMAGE));
+        assert!(image_listed("\"valorant-win64-shipping.exe\",\"1\"", VALORANT_IMAGE));
+        assert!(!image_listed("\"riotclientservices.exe\",\"1\"", VALORANT_LAUNCHER_IMAGE));
+        assert!(!image_listed("\"valorant-win64-shipping.exe\",\"1\"", VALORANT_LAUNCHER_IMAGE));
+    }
 
     #[tokio::test]
     async fn launch_lock_serializes_requests() {

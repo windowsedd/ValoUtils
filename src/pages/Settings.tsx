@@ -3,16 +3,17 @@ import { AiModelPicker } from "@/components/ai-model-picker";
 import { type AiProvider, type AiSettings, type AiReply } from "@/util/ai";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { gooeyToast as toast } from "goey-toast";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/util/toast";
 import { useTranslation } from "react-i18next";
-import { FaGlobe, FaRocket, FaCode, FaChartBar, FaLanguage, FaKey, FaArrowUpRightFromSquare, FaCopy, FaCheck, FaEye, FaEyeSlash, FaBook, FaComments, FaGaugeHigh, FaListOl, FaUserSecret, FaTerminal, FaWindowMinimize, FaFlask } from "react-icons/fa6";
+import { FaGlobe, FaRocket, FaCode, FaChartBar, FaLanguage, FaKey, FaArrowUpRightFromSquare, FaCopy, FaCheck, FaEye, FaEyeSlash, FaBook, FaComments, FaGaugeHigh, FaListOl, FaUserSecret, FaTerminal, FaWindowMinimize } from "react-icons/fa6";
 import { LuBot, LuMonitor, LuScrollText, LuSettings } from "react-icons/lu";
 import { DisplaySetting } from "@/components/display-setting";
 import { McpSettings } from "@/components/mcp-settings";
 import { RemoteSettings } from "@/components/remote-settings";
+import { MatchDbSettings } from "@/components/match-db-settings";
 import { Switch } from "@/components/ui/switch";
-import { PageHeader, PageTabs, SectionCard, pageBodyClass } from "@/components/section-card";
+import { PageHeader, PageTabs, pageBodyClass } from "@/components/section-card";
 import { useConfiguredRoutes } from "@/components/router";
 import SwaggerPage from "@/pages/SwaggerPage";
 import McpDocsPage from "@/pages/McpDocsPage";
@@ -25,19 +26,32 @@ import {
 	type TranslationProvider,
 } from "@/util/translation-languages";
 
-const SETTINGS_SECTIONS = [
-	["general", "settings.sectionGeneral"],
-	["translation", "settings.sectionTranslation"],
-	["ai", "ai.section"],
-	["remote", "remote.section"],
-	["app", "settings.sectionApp"],
-	["riot-api", "settings.sectionRiotApi"],
-	["navigation", "settings.sectionNavigation"],
-	["analytics", "settings.sectionAnalytics"],
-	["developer", "settings.sectionDeveloper"],
+/**
+ * Settings is one topic at a time, like the Bot page: it used to be ten cards in
+ * one scroll with a jump bar (missing AI agents), each card its own colour.
+ * Updates (auto-update, beta) live on About.
+ */
+const SETTINGS_TABS = [
+	["general", "settings.tabGeneral"],
+	["chat", "settings.tabChat"],
+	["game", "settings.tabGame"],
+	["ai", "settings.tabAi"],
+	["remote", "settings.tabRemote"],
+	["advanced", "settings.tabAdvanced"],
 ] as const;
 
-type SettingsSection = (typeof SETTINGS_SECTIONS)[number][0];
+type SettingsTab = (typeof SETTINGS_TABS)[number][0];
+const TAB_STORAGE_KEY = "valoutils.settings.tab";
+
+/** The last tab is a per-viewer convenience; storage may be unavailable. */
+const readStoredTab = (): SettingsTab => {
+	try {
+		const stored = localStorage.getItem(TAB_STORAGE_KEY);
+		return SETTINGS_TABS.some(([id]) => id === stored) ? (stored as SettingsTab) : "general";
+	} catch {
+		return "general";
+	}
+};
 
 const LANGUAGES = [
 	{ code: "en", label: "EN", name: "English" },
@@ -128,6 +142,14 @@ const SettingRow = ({ icon, label, description, badge, right }: SettingRowProps)
 		</div>
 		<div className="shrink-0">{right}</div>
 	</div>
+);
+
+/** A titled group of rows: small heading over one card, the same everywhere. */
+const SettingsGroup = ({ title, children }: { title: string; children: React.ReactNode }) => (
+	<section className="flex flex-col gap-1.5">
+		<h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-(--text-muted)">{title}</h2>
+		<div className="rounded-[10px] border border-(--line) bg-(--surface) px-3.5">{children}</div>
+	</section>
 );
 
 const Settings = () => {
@@ -333,27 +355,14 @@ const applyClientInfo = (msg: any) => {
         } finally { setCertImporting(false); }
     };
 
-	const bodyRef = useRef<HTMLDivElement>(null);
-	const [activeSection, setActiveSection] = useState<SettingsSection>("general");
-
-	// The tab follows the last section whose top has scrolled past the body's top
-	// edge; at the very bottom the last section wins even if it is short.
-	const syncActiveSection = () => {
-		const body = bodyRef.current;
-		if (!body) return;
-		const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
-		const edge = body.getBoundingClientRect().top + 32;
-		let current: SettingsSection = SETTINGS_SECTIONS[0][0];
-		for (const [id] of SETTINGS_SECTIONS) {
-			const section = document.getElementById(`settings-${id}`);
-			if (section && (atBottom || section.getBoundingClientRect().top <= edge)) current = id;
+	const [tab, setTab] = useState<SettingsTab>(readStoredTab);
+	const chooseTab = (next: SettingsTab) => {
+		setTab(next);
+		try {
+			localStorage.setItem(TAB_STORAGE_KEY, next);
+		} catch {
+			/* Remembering the tab is a convenience. */
 		}
-		setActiveSection(current);
-	};
-
-	const jumpToSection = (id: SettingsSection) => {
-		setActiveSection(id);
-		document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 	};
 
 	if (view === "api-reference") return <SwaggerPage onBack={() => setView("settings")} />;
@@ -367,18 +376,18 @@ const applyClientInfo = (msg: any) => {
 				tabs={
 					<PageTabs
 						label={t("settings.title")}
-						tabs={SETTINGS_SECTIONS.map(([id, key]) => ({ id, label: t(key) }))}
-						value={activeSection}
-						onChange={jumpToSection}
+						tabs={SETTINGS_TABS.map(([id, key]) => ({ id, label: t(key) }))}
+						value={tab}
+						onChange={chooseTab}
 					/>
 				}
 			/>
 
-			<div ref={bodyRef} onScroll={syncActiveSection} className={pageBodyClass}>
-
-			<SectionCard id="settings-general" title={t("settings.sectionGeneral")} accent="#ff4655">
-					<div className="flex flex-col px-1">
-				{/* Language */}
+			<div className={pageBodyClass}>
+			<div data-settings-tab={tab} className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+			{tab === "general" && (
+				<>
+				<SettingsGroup title={t("settings.groupLanguage")}>
 				<SettingRow
 					icon={<FaGlobe />}
 					label={t("settings.language")}
@@ -402,11 +411,99 @@ const applyClientInfo = (msg: any) => {
 						</div>
 					}
 				/>
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupWindow")}>
+				<SettingRow
+					icon={<FaRocket />}
+					label={t("settings.openAtStartup")}
+					description={t("settings.openAtStartupDesc")}
+					right={
+						<Toggle
+							label={t("settings.openAtStartup")}
+							checked={startupEnabled === true}
+							disabled={startupEnabled === null || startupSaving}
+							onChange={(enabled) => {
+								setStartupSaving(true);
+								invoke<any>("startup_set", { args: [enabled] }).then(onStartup).catch(error => onStartup({ success: false, error: String(error) }));
+							}}
+						/>
+					}
+				/>
+				<SettingRow
+					icon={<LuMonitor />}
+					label={t("settings.openOnDisplay")}
+					description={t("settings.openOnDisplayDesc")}
+					right={<DisplaySetting />}
+				/>
+				<SettingRow icon={<FaWindowMinimize />} label={t("settings.closeToTray")} description={t("settings.closeToTrayDesc")}
+					right={<Toggle label={t("settings.closeToTray")} checked={appConfig.closeToTray !== false}
+						onChange={enabled => {
+							setConfig("closeToTray", enabled);
+							invoke("analytics_track", {args: ["app:close-to-tray", JSON.stringify({enabled})]}).catch(reportIpcError);
+						}} />} />
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupSidebar")}>
+				{/* One checklist instead of a "Hide X tab" switch per page. */}
+				<div className="border-b border-(--line) py-3">
+					<div className="flex items-start gap-3">
+						<div className="mt-0.5 shrink-0 text-[13px] text-(--text-muted)"><FaEyeSlash /></div>
+						<div className="min-w-0">
+							<p className="text-[12px] font-medium text-(--text-primary)">{t("settings.showTabs")}</p>
+							<p className="mt-0.5 text-[11px] text-(--text-muted)">{t("settings.showTabsDesc")}</p>
+						</div>
 					</div>
-				</SectionCard>
+					<div className="mt-2.5 flex flex-wrap gap-1.5 pl-7">
+						{configurableRoutes.map((route) => {
+							const shown = !appConfig.hiddenTabs.includes(route.id);
+							return (
+								<button
+									key={route.id}
+									type="button"
+									aria-pressed={shown}
+									data-tab-toggle={route.id}
+									onClick={() => setRouteHidden(route.id, shown)}
+									className={`flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium transition-colors [&_svg]:size-3.5 ${
+										shown
+											? "border-(--accent-border) bg-(--accent-soft) text-(--text-primary)"
+											: "border-(--border) bg-transparent text-(--text-muted) hover:text-(--text-secondary)"
+									}`}
+								>
+									{shown ? <FaCheck aria-hidden="true" className="text-(--accent-selected)" /> : <span aria-hidden="true" className="opacity-60">{route.icon}</span>}
+									{t(route.title)}
+								</button>
+							);
+						})}
+					</div>
+				</div>
+						<SettingRow
+							icon={<LuScrollText />}
+							label={t("settings.showLogsTab")}
+							description={t("settings.showLogsTabDesc")}
+							right={
+								<Toggle
+									checked={appConfig.showLogsTab}
+									onChange={(shown) => setConfig("showLogsTab", shown)}
+								/>
+							}
+						/>
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupPrivacy")}>
+				<SettingRow
+					icon={<FaChartBar />}
+					label={t("settings.analyticsToggle")}
+					description={t("settings.analyticsDesc")}
+					right={
+						<Toggle checked={analytics} onChange={setAnalyticsOpt} />
+					}
+				/>
+				</SettingsGroup>
+				<p className="px-1 text-[11px] text-(--text-muted)">{t("settings.updatesMovedHint")}</p>
+				</>
+			)}
 
-				<SectionCard id="settings-translation" title={t("settings.sectionTranslation")} accent="#8064e9">
-					<div className="flex flex-col px-1">
+			{tab === "chat" && (
+				<>
+				<SettingsGroup title={t("settings.sectionTranslation")}>
 				<SettingRow
 					icon={<FaLanguage />}
 					label={t("settings.translatorProvider")}
@@ -489,48 +586,8 @@ const applyClientInfo = (msg: any) => {
 						/>
 					}
 				/>
-					</div>
-				</SectionCard>
-
-				<SectionCard id="settings-ai" title={t("ai.section")} accent="#8064e9">
-                    <div className="flex flex-col px-1">
-                        <SettingRow icon={<LuBot />} label={t("ai.provider")} description="" right={
-                            <select aria-label={t("ai.provider")} value={appConfig.aiProvider} className="h-7 max-w-56 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary)" onChange={event => {
-                                const provider = event.target.value as AiProvider;
-                                setConfig("aiProvider", provider);
-                                invoke("analytics_track", {args:["ai:provider_change", JSON.stringify({ provider })]}).catch(reportIpcError);
-                            }}>
-                                {(["none", "anthropic", "openai", "gemini", "compatible"] as const).map(provider => <option key={provider} value={provider}>{t(`ai.providers.${provider}`)}</option>)}
-                            </select>
-                        } />
-                        {appConfig.aiProvider !== "none" && <>
-                            {(["apiKey", "model", ...(appConfig.aiProvider === "compatible" ? ["baseUrl"] : [])] as Array<"apiKey" | "model" | "baseUrl">).map(field => <SettingRow key={field} icon={<FaKey />} label={t(`ai.${field}`)} description="" right={
-                                field === "model" ? <AiModelPicker provider={appConfig.aiProvider as Exclude<AiProvider, "none">} settings={appConfig.aiProviders[appConfig.aiProvider as Exclude<AiProvider, "none">] ?? { apiKey: "", model: "" }} onChange={model => {
-                                    const provider = appConfig.aiProvider as Exclude<AiProvider, "none">;
-                                    setConfig("aiProviders", { ...appConfig.aiProviders, [provider]: { apiKey: "", ...appConfig.aiProviders[provider], model } });
-                                }} /> : <input aria-label={t(`ai.${field}`)} type={field === "apiKey" ? "password" : "text"} value={appConfig.aiProviders[appConfig.aiProvider as Exclude<AiProvider, "none">]?.[field] ?? ""} placeholder={field === "baseUrl" ? "http://localhost:11434/v1" : ""} className="h-7 w-56 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary)" onChange={event => {
-                                    const provider = appConfig.aiProvider as Exclude<AiProvider, "none">;
-                                    setConfig("aiProviders", { ...appConfig.aiProviders, [provider]: { apiKey: "", model: "", ...appConfig.aiProviders[provider], [field]: event.target.value } });
-                                }} />
-                            } />)}
-                            <SettingRow icon={<LuBot />} label={t("ai.test")} description="" right={<CustomButton onClickLoading={async () => {
-                                invoke("analytics_track", {args:["ai:test"]}).catch(reportIpcError);
-                                let reply: AiReply;
-                                try { reply = await invoke<AiReply>("ai_test"); } catch { throw t("ai.errors.unavailable"); }
-                                if (!reply.success) throw t(`ai.errors.${reply.code}`, {defaultValue:t("ai.errors.unavailable")});
-                                toast.success(t("ai.testSuccess", {provider: t(`ai.providers.${reply.provider}`), model:reply.model}));
-                            }}>{t("ai.test")}</CustomButton>} />
-                        </>}
-                        <p className="py-2 text-[11px] text-(--text-muted)">{t("ai.privacy")}</p>
-                    </div>
-                </SectionCard>
-
-				<McpSettings onOpenDocs={() => setView("mcp-docs")} />
-
-				<RemoteSettings />
-
-                <SectionCard id="settings-app" title={t("settings.sectionApp")} accent="#a78bfa">
-					<div className="flex flex-col px-1">
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupMatchChat")}>
 				<SettingRow icon={<FaComments />} label={t("settings.saveMatchChatHistory")} description={t("settings.saveMatchChatHistoryDesc")}
 					right={<Toggle label={t("settings.saveMatchChatHistory")} checked={appConfig.saveMatchChatHistory} disabled={historySaving}
 						onChange={async enabled => {
@@ -554,77 +611,44 @@ const applyClientInfo = (msg: any) => {
 						invoke("analytics_track", {args: ["chat:history-clear"]}).catch(reportIpcError);
 						toast.success(t("settings.matchChatHistoryCleared"));
 					}}>{t("settings.clearMatchChatHistory")}</CustomButton>} />
-				<SettingRow icon={<FaWindowMinimize />} label={t("settings.closeToTray")} description={t("settings.closeToTrayDesc")}
-					right={<Toggle label={t("settings.closeToTray")} checked={appConfig.closeToTray !== false}
-						onChange={enabled => {
-							setConfig("closeToTray", enabled);
-							invoke("analytics_track", {args: ["app:close-to-tray", JSON.stringify({enabled})]}).catch(reportIpcError);
-						}} />} />
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupPresence")}>
 				<SettingRow
-					icon={<LuMonitor />}
-					label={t("settings.openOnDisplay")}
-					description={t("settings.openOnDisplayDesc")}
-					right={<DisplaySetting />}
+					icon={<LuBot />}
+					label={t("settings.presenceMasking")}
+					description={t("settings.presenceMaskingDesc")}
+					right={<Toggle label={t("settings.presenceMasking")} checked={appConfig.presenceEnabled} onChange={v => setPresence(v ? "enable" : "disable")} />}
 				/>
-
 				<SettingRow
-					icon={<FaRocket />}
-					label={t("settings.openAtStartup")}
-					description={t("settings.openAtStartupDesc")}
+					icon={<LuBot />}
+					label={t("settings.lobbyForwarding")}
+					description={t("settings.lobbyForwardingDesc")}
+					right={<Toggle label={t("settings.lobbyForwarding")} checked={appConfig.presenceMucEnabled} onChange={v => setPresence("muc", v)} />}
+				/>
+				<SettingRow
+					icon={<LuBot />}
+					label={t("settings.startupPresence")}
+					description={t("settings.startupPresenceDesc")}
 					right={
-						<Toggle
-							label={t("settings.openAtStartup")}
-							checked={startupEnabled === true}
-							disabled={startupEnabled === null || startupSaving}
-							onChange={(enabled) => {
-								setStartupSaving(true);
-								invoke<any>("startup_set", { args: [enabled] }).then(onStartup).catch(error => onStartup({ success: false, error: String(error) }));
-							}}
-						/>
+						<select
+							aria-label={t("settings.startupPresence")}
+							value={appConfig.presenceStartup}
+							onChange={event => setPresence("startup", event.target.value)}
+							className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[11px] text-(--text-primary) outline-none focus:border-(--accent) focus:shadow-[0_0_0_2px_var(--accent-soft)]"
+						>
+							{(["last", "online", "offline", "mobile"] as const).map(option => (
+								<option key={option} value={option}>{t(`settings.startupPresence_${option}`)}</option>
+							))}
+						</select>
 					}
 				/>
+				</SettingsGroup>
+				</>
+			)}
 
-				<SettingRow
-					icon={<FaRocket />}
-					label={t("settings.autoUpdate")}
-					description={t("settings.autoUpdateDesc")}
-					right={
-						<Toggle
-							checked={appConfig.autoUpdate}
-							onChange={(v) => setConfig("autoUpdate", v)}
-						/>
-					}
-				/>
-
-				<SettingRow
-					icon={<FaFlask />}
-					label={t("settings.betaUpdates")}
-					description={t("settings.betaUpdatesDesc")}
-					right={
-						<Toggle
-							checked={appConfig.betaUpdates}
-							onChange={(v) => setConfig("betaUpdates", v)}
-						/>
-					}
-				/>
-
-				<SettingRow
-					icon={<FaCode />}
-					label={t("settings.devTools")}
-					description={t("settings.devToolsDesc")}
-					badge={t("settings.restartRequired")}
-					right={
-						<Toggle
-							checked={appConfig.openDevTools}
-							onChange={(v) => setConfig("openDevTools", v)}
-						/>
-					}
-				/>
-					</div>
-				</SectionCard>
-
-				<SectionCard id="settings-riot-api" title={t("settings.sectionRiotApi")} accent="#38bdf8">
-					<div className="flex flex-col px-1">
+			{tab === "game" && (
+				<>
+				<SettingsGroup title={t("settings.groupRequests")}>
 						<SettingRow
 							icon={<FaGaugeHigh />}
 							label={t("settings.requestPacing")}
@@ -678,7 +702,8 @@ const applyClientInfo = (msg: any) => {
 								/>
 							}
 						/>
-
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupLaunch")}>
 						<SettingRow
 							icon={<FaTerminal />}
 							label={t("settings.launchArgs")}
@@ -719,64 +744,59 @@ const applyClientInfo = (msg: any) => {
 								/>
 							}
 						/>
-					</div>
-				</SectionCard>
+				</SettingsGroup>
+				</>
+			)}
 
-				<SectionCard id="settings-navigation" title={t("settings.sectionNavigation")} accent="#8064e9">
-					<div className="flex flex-col px-1">
-						{configurableRoutes.map((route) => (
-							<SettingRow
-								key={route.id}
-								icon={route.icon ?? <FaEyeSlash />}
-								label={t("settings.hideTab", { tab: t(route.title) })}
-								description={t("settings.hideTabDesc")}
-								right={
-									<Toggle
-										checked={appConfig.hiddenTabs.includes(route.id)}
-										onChange={(hidden) => setRouteHidden(route.id, hidden)}
-									/>
-								}
-							/>
-						))}
-						<SettingRow
-							icon={<LuScrollText />}
-							label={t("settings.showLogsTab")}
-							description={t("settings.showLogsTabDesc")}
-							right={
-								<Toggle
-									checked={appConfig.showLogsTab}
-									onChange={(shown) => setConfig("showLogsTab", shown)}
-								/>
-							}
-						/>
-					</div>
-				</SectionCard>
+			{tab === "ai" && (
+				<>
+				<SettingsGroup title={t("ai.section")}>
+                        <SettingRow icon={<LuBot />} label={t("ai.provider")} description="" right={
+                            <select aria-label={t("ai.provider")} value={appConfig.aiProvider} className="h-7 max-w-56 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary)" onChange={event => {
+                                const provider = event.target.value as AiProvider;
+                                setConfig("aiProvider", provider);
+                                invoke("analytics_track", {args:["ai:provider_change", JSON.stringify({ provider })]}).catch(reportIpcError);
+                            }}>
+                                {(["none", "anthropic", "openai", "gemini", "compatible"] as const).map(provider => <option key={provider} value={provider}>{t(`ai.providers.${provider}`)}</option>)}
+                            </select>
+                        } />
+                        {appConfig.aiProvider !== "none" && <>
+                            {(["apiKey", "model", ...(appConfig.aiProvider === "compatible" ? ["baseUrl"] : [])] as Array<"apiKey" | "model" | "baseUrl">).map(field => <SettingRow key={field} icon={<FaKey />} label={t(`ai.${field}`)} description="" right={
+                                field === "model" ? <AiModelPicker provider={appConfig.aiProvider as Exclude<AiProvider, "none">} settings={appConfig.aiProviders[appConfig.aiProvider as Exclude<AiProvider, "none">] ?? { apiKey: "", model: "" }} onChange={model => {
+                                    const provider = appConfig.aiProvider as Exclude<AiProvider, "none">;
+                                    setConfig("aiProviders", { ...appConfig.aiProviders, [provider]: { apiKey: "", ...appConfig.aiProviders[provider], model } });
+                                }} /> : <input aria-label={t(`ai.${field}`)} type={field === "apiKey" ? "password" : "text"} value={appConfig.aiProviders[appConfig.aiProvider as Exclude<AiProvider, "none">]?.[field] ?? ""} placeholder={field === "baseUrl" ? "http://localhost:11434/v1" : ""} className="h-7 w-56 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary)" onChange={event => {
+                                    const provider = appConfig.aiProvider as Exclude<AiProvider, "none">;
+                                    setConfig("aiProviders", { ...appConfig.aiProviders, [provider]: { apiKey: "", model: "", ...appConfig.aiProviders[provider], [field]: event.target.value } });
+                                }} />
+                            } />)}
+                            <SettingRow icon={<LuBot />} label={t("ai.test")} description="" right={<CustomButton onClickLoading={async () => {
+                                invoke("analytics_track", {args:["ai:test"]}).catch(reportIpcError);
+                                let reply: AiReply;
+                                try { reply = await invoke<AiReply>("ai_test"); } catch { throw t("ai.errors.unavailable"); }
+                                if (!reply.success) throw t(`ai.errors.${reply.code}`, {defaultValue:t("ai.errors.unavailable")});
+                                toast.success(t("ai.testSuccess", {provider: t(`ai.providers.${reply.provider}`), model:reply.model}));
+                            }}>{t("ai.test")}</CustomButton>} />
+                        </>}
+                        <p className="py-2 text-[11px] text-(--text-muted)">{t("ai.privacy")}</p>
+				</SettingsGroup>
+				<McpSettings onOpenDocs={() => setView("mcp-docs")} />
+				</>
+			)}
 
-				<SectionCard id="settings-analytics" title={t("settings.sectionAnalytics")} accent="#4ade80">
-					<div className="flex flex-col px-1">
-				<SettingRow
-					icon={<FaChartBar />}
-					label={t("settings.analyticsToggle")}
-					description={t("settings.analyticsDesc")}
-					right={
-						<Toggle checked={analytics} onChange={setAnalyticsOpt} />
-					}
-				/>
-					</div>
-				</SectionCard>
+			{tab === "remote" && <RemoteSettings />}
 
-				<SectionCard id="settings-developer" title={t("settings.sectionDeveloper")} accent="#6b7280">
-					<div className="flex flex-col px-1">
-				<SettingRow icon={<LuBot />} label="Presence masking" description="Allow Bot commands to rewrite your Riot presence." right={<Toggle checked={appConfig.presenceEnabled} onChange={v => setPresence(v ? "enable" : "disable")} />} />
-				<SettingRow icon={<LuBot />} label="Lobby / MUC forwarding" description="Forward lobby presence while masking is active." right={<Toggle checked={appConfig.presenceMucEnabled} onChange={v => setPresence("muc", v)} />} />
-				<SettingRow icon={<LuBot />} label="Startup presence" description="Choose the status used when the relay starts." right={<select value={appConfig.presenceStartup} onChange={event => setPresence("startup", event.target.value)} className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[11px] text-(--text-primary) outline-none focus:border-(--accent) focus:shadow-[0_0_0_2px_var(--accent-soft)]"><option value="last">Remember last</option><option value="online">Online</option><option value="offline">Offline</option><option value="mobile">Mobile</option></select>} />
+			{tab === "advanced" && (
+				<>
+				<SettingsGroup title={t("settings.groupRelay")}>
 				<SettingRow
 					icon={<LuBot />}
-					label="Chat certificate"
-					description={`TLS identity the local chat relay presents. Active host: ${CERT_OPTIONS.find(option => option.id === appConfig.presenceCert)?.host ?? appConfig.presenceCert}.`}
+					label={t("settings.chatCertificate")}
+					description={t("settings.chatCertificateDesc", { host: CERT_OPTIONS.find(option => option.id === appConfig.presenceCert)?.host ?? appConfig.presenceCert })}
 					right={
 						<div className="flex items-center gap-2">
 							<select
+								aria-label={t("settings.chatCertificate")}
 								value={appConfig.presenceCert}
 								onChange={event => setPresence("cert", event.target.value)}
 								className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[11px] text-(--text-primary) outline-none focus:border-(--accent) focus:shadow-[0_0_0_2px_var(--accent-soft)]"
@@ -790,9 +810,23 @@ const applyClientInfo = (msg: any) => {
 								disabled={certImporting}
 								className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-3 text-[11px] font-medium text-(--text-primary) hover:bg-(--surface-hover) disabled:opacity-40 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-150"
 							>
-								{certImporting ? "Importing…" : "Import PFX"}
+								{certImporting ? t("settings.importingPfx") : t("settings.importPfx")}
 							</button>
 						</div>
+					}
+				/>
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.sectionDeveloper")}>
+				<SettingRow
+					icon={<FaCode />}
+					label={t("settings.devTools")}
+					description={t("settings.devToolsDesc")}
+					badge={t("settings.restartRequired")}
+					right={
+						<Toggle
+							checked={appConfig.openDevTools}
+							onChange={(v) => setConfig("openDevTools", v)}
+						/>
 					}
 				/>
 				<SettingRow
@@ -801,7 +835,11 @@ const applyClientInfo = (msg: any) => {
 					description={t("apiReference.subtitle")}
 					right={<button onClick={() => setView("api-reference")} className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-3 text-[11px] font-medium text-(--text-primary) hover:bg-(--surface-hover)">{t("settings.open")}</button>}
 				/>
-
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupMatchDb")}>
+					<MatchDbSettings />
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupClientApi")}>
 				<SettingRow
 					icon={<FaComments />}
 					label={t("settings.chatApiLabel")}
@@ -915,8 +953,10 @@ const applyClientInfo = (msg: any) => {
 						</div>
 					}
 				/>
-				</div>
-				</SectionCard>
+				</SettingsGroup>
+				</>
+			)}
+			</div>
 			</div>
 		</div>
 	);

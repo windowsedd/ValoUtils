@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuUnplug, LuX } from "react-icons/lu";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { Button } from "@/components/ui/button";
 import { useRiotClientActions } from "@/components/riot-client-actions";
 import { reportIpcError } from "@/util/ipc";

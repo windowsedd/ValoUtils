@@ -88,6 +88,102 @@ pub fn position_on_startup(
     ))
 }
 
+/// One connected display as the tray lists it.
+pub struct TrayDisplay {
+    /// The id `display_set` saves (the Windows monitor name).
+    pub id: String,
+    /// "Display 2 · 2560×1440 · primary".
+    pub label: String,
+    /// The window is on this display now.
+    pub current: bool,
+}
+
+/// "DISPLAY2" reads as "Display 2"; any other name is shown as Windows gives it.
+fn friendly_name(name: &str) -> String {
+    match name.strip_prefix("DISPLAY") {
+        Some(number) if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) => {
+            format!("Display {number}")
+        }
+        _ if name.is_empty() => "Display".to_string(),
+        _ => name.to_string(),
+    }
+}
+
+fn tray_label(display: &DisplayInfo) -> String {
+    let mut label = format!(
+        "{} · {}×{}",
+        friendly_name(&display.name),
+        display.width,
+        display.height
+    );
+    if display.primary {
+        label.push_str(" · primary");
+    }
+    label
+}
+
+/// Connected displays for the tray's Move to display menu.
+pub fn tray_displays(app: &AppHandle) -> Result<Vec<TrayDisplay>, String> {
+    let window = main_window(app)?;
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
+    let primary = window
+        .primary_monitor()
+        .map_err(|error| error.to_string())?;
+    let current = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?;
+    Ok(describe_displays(&monitors, primary.as_ref())
+        .into_iter()
+        .zip(&monitors)
+        .map(|(display, monitor)| TrayDisplay {
+            label: tray_label(&display),
+            current: current
+                .as_ref()
+                .is_some_and(|current| current.position() == monitor.position()),
+            id: display.id,
+        })
+        .collect())
+}
+
+/// Shows the window centred on the display `id` and keeps that display for
+/// the next launch, like Settings → Open on display. A maximized window is
+/// maximized again on the new display.
+pub fn move_to_display(app: &AppHandle, id: &str) -> Result<(), String> {
+    let window = main_window(app)?;
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
+    let primary = window
+        .primary_monitor()
+        .map_err(|error| error.to_string())?;
+    let displays = describe_displays(&monitors, primary.as_ref());
+    let index = displays
+        .iter()
+        .position(|display| display.id == id)
+        .ok_or_else(|| "That display is no longer connected.".to_string())?;
+    // A hidden or minimized window would not take the new position.
+    crate::focus_main_window(app);
+    let maximized = window.is_maximized().unwrap_or(false);
+    if maximized {
+        window.unmaximize().map_err(|error| error.to_string())?;
+    }
+    let area = monitors[index].work_area();
+    window
+        .set_position(area.position)
+        .map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?;
+    window
+        .set_position(centered_position(area.position, area.size, size))
+        .map_err(|error| error.to_string())?;
+    if maximized {
+        window.maximize().map_err(|error| error.to_string())?;
+    }
+    app.state::<ConfigStore>().set(CONFIG_KEY, json!(id));
+    Ok(())
+}
+
 fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window("main")
         .ok_or_else(|| "The application window is unavailable.".into())
@@ -151,6 +247,22 @@ mod tests {
             height: 1080,
             primary,
         }
+    }
+
+    #[test]
+    fn tray_labels_read_as_numbered_displays_with_resolution() {
+        let mut second = display("DISPLAY2", false);
+        second.width = 2560;
+        second.height = 1440;
+        assert_eq!(tray_label(&second), "Display 2 · 2560×1440");
+        assert_eq!(
+            tray_label(&display("DISPLAY1", true)),
+            "Display 1 · 1920×1080 · primary"
+        );
+        // Names Windows doesn't number are kept as they are.
+        assert_eq!(friendly_name("Generic PnP"), "Generic PnP");
+        assert_eq!(friendly_name("DISPLAY"), "DISPLAY");
+        assert_eq!(friendly_name(""), "Display");
     }
 
     #[test]

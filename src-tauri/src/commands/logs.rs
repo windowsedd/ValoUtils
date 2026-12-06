@@ -4,11 +4,79 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-/// The log file's stem, shared with the logger registration in `lib.rs` so the
-/// viewer reads the file the app actually writes. It matches the product name
-/// the plugin defaulted to, so an existing install keeps its log rather than
-/// stranding it beside a new one.
-pub const LOG_FILE_NAME: &str = "ValoUtils";
+/// The current run's log stem, shared with the logger registration in `lib.rs`
+/// so the viewer reads the file the app actually writes. Earlier runs are kept
+/// beside it as `<date>_<time>.log` ([`archive_previous_logs`]).
+pub const LOG_FILE_NAME: &str = "latest";
+/// The single file versions before `latest.log` wrote; archived once like a run.
+const LEGACY_LOG_FILE: &str = "ValoUtils.log";
+/// Earlier runs kept beside `latest.log`, newest first.
+const KEEP_ARCHIVES: usize = 20;
+
+/// Moves the previous run's `latest.log` (and an old `ValoUtils.log`) to
+/// `<date>_<time>.log`, named from its first entry (when that run started),
+/// then keeps only the newest [`KEEP_ARCHIVES`]. Runs before the logger opens
+/// the file; a second launch exits in the single-instance plugin before this,
+/// so the running app's log is never moved. Failures only cost the archive.
+pub fn archive_previous_logs(dir: &Path) {
+    for name in [LEGACY_LOG_FILE, &format!("{LOG_FILE_NAME}.log")] {
+        let path = dir.join(name);
+        if !path.is_file() {
+            continue;
+        }
+        let stamp = first_entry_stamp(&path).unwrap_or_else(|| "previous".into());
+        let target = (1..100)
+            .map(|n| match n {
+                1 => dir.join(format!("{stamp}.log")),
+                n => dir.join(format!("{stamp}-{n}.log")),
+            })
+            .find(|candidate| !candidate.exists());
+        if let Some(target) = target {
+            if let Err(error) = std::fs::rename(&path, &target) {
+                eprintln!("Could not archive {}: {error}", path.display());
+            }
+        }
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut archives: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.file_name().and_then(|name| name.to_str()).is_some_and(is_archive_name))
+        .collect();
+    // Names start with the date and time, so name order is age order.
+    archives.sort();
+    let excess = archives.len().saturating_sub(KEEP_ARCHIVES);
+    for old in archives.into_iter().take(excess) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// "2026-12-06_15-59-02" from the file's first entry, `[2026-12-06][15:59:02]…`.
+fn first_entry_stamp(path: &Path) -> Option<String> {
+    let mut head = [0u8; 256];
+    let read = std::fs::File::open(path).ok()?.read(&mut head).ok()?;
+    let text = String::from_utf8_lossy(&head[..read]);
+    let (timestamp, ..) = parse_line(text.lines().next()?)?;
+    let stamp = timestamp.replace(' ', "_").replace(':', "-");
+    stamp
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '-' || c == '_')
+        .then_some(stamp)
+        .filter(|stamp| stamp.len() >= 10)
+}
+
+/// An archived run: `<digits/-/_>.log` starting with a year, or `previous*.log`.
+fn is_archive_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".log") else {
+        return false;
+    };
+    stem.starts_with("previous")
+        || (stem.len() >= 10
+            && stem.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+            && stem.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '_'))
+}
 
 /// How much of the tail to parse. The file rotates at 2MB, and the entries
 /// worth reading are always the recent ones; a session that filled the whole
@@ -171,6 +239,45 @@ mod tests {
     use super::*;
 
     const LINE: &str = "[2026-09-08][12:34:56][valoutils::commands::live_party][WARN] Riot throttled /mmr/v1/players/<id>";
+
+    #[test]
+    fn earlier_runs_are_kept_as_dated_files_beside_latest() {
+        let dir = std::env::temp_dir().join(format!("valoutils-logs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("latest.log"), format!("{LINE}
+more
+")).expect("latest");
+        std::fs::write(dir.join("ValoUtils.log"), "[2026-01-02][03:04:05][x][INFO] old
+").expect("legacy");
+        std::fs::write(dir.join("notes.txt"), "keep").expect("other");
+        for day in 10..=31 {
+            std::fs::write(dir.join(format!("2025-01-{day}_00-00-00.log")), "").expect("archive");
+        }
+
+        archive_previous_logs(&dir);
+
+        assert!(!dir.join("latest.log").exists());
+        assert!(!dir.join("ValoUtils.log").exists());
+        assert!(dir.join("2026-09-08_12-34-56.log").exists());
+        assert!(dir.join("2026-01-02_03-04-05.log").exists());
+        assert!(dir.join("notes.txt").exists());
+        // Only the newest 20 runs stay: the oldest 2025 ones went first.
+        let archives = std::fs::read_dir(&dir)
+            .expect("read")
+            .filter_map(Result::ok)
+            .filter(|entry| is_archive_name(&entry.file_name().to_string_lossy()))
+            .count();
+        assert_eq!(archives, KEEP_ARCHIVES);
+        assert!(!dir.join("2025-01-10_00-00-00.log").exists());
+
+        // The same run archived twice gets a suffix instead of overwriting.
+        std::fs::write(dir.join("latest.log"), format!("{LINE}
+")).expect("latest again");
+        archive_previous_logs(&dir);
+        assert!(dir.join("2026-09-08_12-34-56-2.log").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_formatted_line_splits_into_its_parts() {

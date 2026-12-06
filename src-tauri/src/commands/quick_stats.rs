@@ -27,13 +27,14 @@ pub(crate) async fn reply_lines(command: QuickCommand, app: Option<&AppHandle>) 
         QuickCommand::Rr => rr_lines(app).await,
         QuickCommand::Last => last_lines(app).await,
         QuickCommand::Met => super::bot_template::met_lines(app).await,
+        QuickCommand::Rage(rest) => super::rage::command(app, &rest).await,
     };
     lines.iter().map(|line| clip_line(line, WHISPER_LINE_LIMIT)).collect()
 }
 
 /// The saved career when it is current, otherwise a fresh one (falling back to
 /// the saved one if Riot can't be reached).
-async fn career(app: &AppHandle) -> Result<Value, String> {
+pub(super) async fn career(app: &AppHandle) -> Result<Value, String> {
     let saved = super::career::career_cached(app.state::<RiotState>(), app.state::<CacheStore>())
         .await
         .unwrap_or(Value::Null);

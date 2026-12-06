@@ -1,7 +1,7 @@
 import { listenEvent } from "@/util/ipc";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 
 type AlertContainerProps = {
     children: React.ReactNode | React.ReactNode[];

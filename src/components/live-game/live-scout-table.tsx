@@ -1,10 +1,10 @@
 import { RankShieldBadge } from "@/components/rank-shield-badge";
-import type { LiveGameResponse, LivePlayer, RecentStatsState, WeaponSkin } from "@/types/live-game";
+import type { LiveGameEvent, LiveGameResponse, LivePlayer, RecentStatsState, WeaponSkin } from "@/types/live-game";
 import { localize, weaponSkinKey } from "@/util/valorant-assets";
-import { mapIcon, mapName } from "@/util/valorant-maps";
+import { mapIcon, mapName, mapSplash } from "@/util/valorant-maps";
 import { queueLabel } from "@/util/valorant-queues";
 import { tierColor, tierName } from "@/util/valorant-ranks";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { FaArrowRotateRight, FaChevronDown } from "react-icons/fa6";
 import { LuCrosshair } from "react-icons/lu";
 import { useTranslation } from "react-i18next";
@@ -120,7 +120,95 @@ const StatValue = ({ state, field }: { state?: RecentStatsState; field: "kd" | "
 	return <span className="text-xs font-semibold tabular-nums text-gray-200">{field === "winRate" ? `${value.toFixed(0)}%` : field === "kd" ? value.toFixed(2) : value.toFixed(0)}</span>;
 };
 
-const SkinCard = ({ weapon, label, assets }: { weapon: WeaponSkin; label: string; assets: LiveGameAssets }) => {
+/** Whole seconds until `endsAt` (Unix ms), ticking each second; null without one. */
+const useSecondsLeft = (endsAt: number | undefined) => {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!endsAt) return;
+		setNow(Date.now());
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	}, [endsAt]);
+	return endsAt ? Math.max(0, Math.ceil((endsAt - now) / 1000)) : null;
+};
+
+/**
+ * An ally's state in agent select. Riot sends whether they've locked, never
+ * when, so the time is from ValoUtils' first sight of the lock (checked every
+ * 2 s); a lock it couldn't time says "Locked" and why in its tooltip.
+ */
+const LockStatus = ({ player, lock }: { player: LivePlayer; lock?: LiveGameEvent }) => {
+	const { t } = useTranslation();
+	const chip = "inline-flex shrink-0 items-center gap-1 rounded-[5px] border px-1.5 py-px text-[10px] font-semibold";
+	if (player.selection === "locked") {
+		const seconds = typeof lock?.afterMs === "number" ? Math.round(lock.afterMs / 1000) : null;
+		if (lock?.fast) {
+			return (
+				<span data-lock="fast" title={t("liveGame.lockFastHint")} className={`${chip} border-amber-300/40 bg-amber-300/12 text-amber-200`}>
+					<span aria-hidden="true">⚡</span>
+					{seconds ? t("liveGame.lockFast", { seconds }) : t("liveGame.lockFastShort")}
+				</span>
+			);
+		}
+		return (
+			<span
+				data-lock="locked"
+				title={seconds === null ? t("liveGame.lockUntimedHint") : undefined}
+				className={`${chip} border-(--signal-pos)/30 bg-(--signal-pos)/10 text-(--signal-pos)`}
+			>
+				<span aria-hidden="true">✓</span>
+				{seconds === null ? t("liveGame.lockLocked") : t("liveGame.lockAfter", { seconds })}
+			</span>
+		);
+	}
+	return (
+		<span data-lock={player.selection === "selected" ? "hovering" : "choosing"} className={`${chip} border-(--border) bg-(--control) text-(--text-muted)`}>
+			{player.selection === "selected" ? t("liveGame.hovering") : t("liveGame.choosing")}
+		</span>
+	);
+};
+
+/** Weapon uuids of the three loadout slots the page shows. */
+const LOADOUT_WEAPONS = {
+	vandal: "9c82e19d-4575-0200-1a81-3eacf00cf872",
+	phantom: "ee8e8d15-496b-07ac-e5f6-8fae5d4c7b1a",
+	knife: "2f59173c-4bed-b6c3-2191-dea9b58be9c7",
+} as const;
+type LoadoutSlot = keyof typeof LOADOUT_WEAPONS;
+
+/**
+ * A skin picture that never shows the browser's broken-image X: when the skin
+ * has no art or its image fails to load, it shows the plain (standard) gun,
+ * dimmed, and only when that fails too, a crosshair mark.
+ */
+const SkinImage = ({
+	src,
+	fallback,
+	alt,
+	className,
+	mark,
+}: {
+	src: string | null | undefined;
+	fallback: string | null | undefined;
+	alt: string;
+	className: string;
+	mark: ReactNode;
+}) => {
+	const [failed, setFailed] = useState<string[]>([]);
+	const usable = (url: string | null | undefined): url is string => !!url && !failed.includes(url);
+	const current = usable(src) ? src : usable(fallback) ? fallback : null;
+	if (!current) return <>{mark}</>;
+	return (
+		<img
+			src={current}
+			alt={alt}
+			onError={() => setFailed((list) => [...list, current])}
+			className={`${className} ${current === fallback && current !== src ? "opacity-40" : ""}`}
+		/>
+	);
+};
+
+const SkinCard = ({ weapon, slot, label, assets }: { weapon: WeaponSkin; slot: LoadoutSlot; label: string; assets: LiveGameAssets }) => {
 	const { t } = useTranslation();
 	const key = weaponSkinKey(weapon);
 	const skin = key ? assets.skins.get(key) : null;
@@ -128,7 +216,15 @@ const SkinCard = ({ weapon, label, assets }: { weapon: WeaponSkin; label: string
 	return (
 		<div className="min-w-0 rounded-[10px] border border-(--line) bg-(--surface) px-2 py-1.5">
 			<div className="h-7 flex items-center justify-center">
-				{skin?.icon ? <img src={skin.icon} alt={name} className="max-h-7 w-full object-contain" /> : <LuCrosshair aria-hidden="true" className="text-(--text-muted)" />}
+				<SkinImage
+					// Re-try when the equipped skin changes.
+					key={key ?? slot}
+					src={skin?.icon}
+					fallback={assets.weapons.get(LOADOUT_WEAPONS[slot])?.icon}
+					alt={name}
+					className="max-h-7 w-full object-contain"
+					mark={<LuCrosshair aria-hidden="true" className="text-(--text-muted)" />}
+				/>
 			</div>
 			<p className="mt-1 text-[10px] uppercase tracking-wider text-gray-600">{label}</p>
 			<p className="text-xs text-gray-300 truncate" title={name}>{name}</p>
@@ -136,8 +232,12 @@ const SkinCard = ({ weapon, label, assets }: { weapon: WeaponSkin; label: string
 	);
 };
 
-const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recentMode, inMatch, agentFallback, encounters }: {
+const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recentMode, inMatch, agentFallback, encounters, lock, showLock }: {
 	player: LivePlayer;
+	/** This ally's agent lock, from the snapshot's lock events. */
+	lock?: LiveGameEvent;
+	/** Agent select, on your team: show Choosing / Locked / Instalock. */
+	showLock: boolean;
 	/** Who you've met in your recent matches. */
 	encounters: Encounters | null;
 	assets: LiveGameAssets;
@@ -191,7 +291,14 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 			>
 				<div className="flex items-center gap-2 min-w-0">
 					<div className="relative w-8 h-9 rounded-md bg-white/5 overflow-hidden shrink-0">
-						{(agent?.icon ?? card?.icon) && <img src={agent?.icon ?? card?.icon} alt={agentName} className="w-full h-full object-cover" />}
+						{(agent?.icon ?? card?.icon) && (
+							<img
+								src={agent?.icon ?? card?.icon}
+								alt={agentName}
+								// Only hovering, not locked: the agent shows faded.
+								className={`w-full h-full object-cover ${showLock && player.selection === "selected" ? "opacity-45 grayscale-[60%]" : ""}`}
+							/>
+						)}
 						{player.level != null && <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[8px] text-white text-center">{player.level}</span>}
 					</div>
 					<div className="min-w-0 flex-1">
@@ -203,9 +310,12 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 								<EncounterBadge encounter={encounterFor(encounters, player.puuid)} recentMatches={encounters?.recentMatches ?? 0} />
 							)}
 						</p>
-						<p className="text-[10px] text-gray-500 truncate">
-							{agentName || t("liveGame.unavailable")}
-							{player.party && <span style={{ color: partyColor(player.party) }}> · {partyLabel}</span>}
+						<p className="flex min-w-0 items-center gap-1.5 text-[10px] text-gray-500">
+							{showLock && <LockStatus player={player} lock={lock} />}
+							<span className="truncate">
+								{agentName || t("liveGame.unavailable")}
+								{player.party && <span style={{ color: partyColor(player.party) }}> · {partyLabel}</span>}
+							</span>
 						</p>
 					</div>
 				</div>
@@ -220,9 +330,20 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 				<div className="hidden @min-[51rem]:block"><StatValue state={stats} field="acs" /></div>
 				<div className="hidden @min-[51rem]:block"><StatValue state={stats} field="dpr" /></div>
 				<div className="hidden @min-[63rem]:flex items-center gap-1">
-					{player.loadout ? [player.loadout.vandal, player.loadout.phantom, player.loadout.knife].map((weapon, index) => {
-						const skin = assets.skins.get(weaponSkinKey(weapon) ?? "");
-						return skin?.icon ? <img key={index} src={skin.icon} alt="" className="w-7 h-5 object-contain" /> : <span key={index} aria-label={t("liveGame.unavailable")} className="w-5 h-1 rounded bg-white/10" />;
+					{player.loadout ? (["vandal", "phantom", "knife"] as const).map((slot) => {
+						const weapon = player.loadout![slot];
+						const key = weaponSkinKey(weapon);
+						const skin = assets.skins.get(key ?? "");
+						return (
+							<SkinImage
+								key={`${slot}:${key ?? ""}`}
+								src={skin?.icon}
+								fallback={assets.weapons.get(LOADOUT_WEAPONS[slot])?.icon}
+								alt=""
+								className="w-7 h-5 object-contain"
+								mark={<span aria-label={t("liveGame.unavailable")} className="w-5 h-1 rounded bg-white/10" />}
+							/>
+						);
 					}) : <span aria-label={t("liveGame.unavailable")} className="text-gray-700">—</span>}
 				</div>
 				<FaChevronDown className={`justify-self-end text-gray-500 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
@@ -250,9 +371,9 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 						</div>
 					</div>
 					<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-						<SkinCard weapon={player.loadout?.vandal ?? null} label={t("liveGame.vandal")} assets={assets} />
-						<SkinCard weapon={player.loadout?.phantom ?? null} label={t("liveGame.phantom")} assets={assets} />
-						<SkinCard weapon={player.loadout?.knife ?? null} label={t("liveGame.knife")} assets={assets} />
+						<SkinCard weapon={player.loadout?.vandal ?? null} slot="vandal" label={t("liveGame.vandal")} assets={assets} />
+						<SkinCard weapon={player.loadout?.phantom ?? null} slot="phantom" label={t("liveGame.phantom")} assets={assets} />
+						<SkinCard weapon={player.loadout?.knife ?? null} slot="knife" label={t("liveGame.knife")} assets={assets} />
 					</div>
 					<div className="lg:col-span-2">
 						<ActRankPanel
@@ -271,7 +392,7 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 							/>
 						</div>
 					)}
-					{stats?.status === "ready" && <div className="lg:col-span-2"><LivePlayerHistory history={stats.stats.history} assets={assets} /></div>}
+					{stats?.status === "ready" && <div className="lg:col-span-2"><LivePlayerHistory history={stats.stats.history} assets={assets} puuid={player.puuid} /></div>}
 				</div>
 			)}
 		</div>
@@ -313,103 +434,151 @@ export const LiveScoutTable = ({ snapshot, assets, recent, refreshing, refreshEr
 	const queue = queueLabel(snapshot.match?.queueId);
 	// Only teams the snapshot actually has; Deathmatch has no enemy team to average.
 	const shownTeams = teamSummaries.slice(0, 2);
+	const mapSplashArt = mapSplash(snapshot.match?.mapId, assets.maps);
+	const alliesLocked = snapshot.players.filter((player) => player.teamId === "Ally" && player.selection === "locked").length;
+	const secondsLeft = useSecondsLeft(isPregame ? snapshot.match?.phaseEndsAt : undefined);
+	const lockByPlayer = useMemo(
+		() => new Map((snapshot.events ?? []).map((event) => [event.playerId.toLowerCase(), event])),
+		[snapshot.events],
+	);
 	return (
 		<div className="flex flex-col gap-3.5">
-			<section className="overflow-hidden rounded-[12px] border border-(--border) bg-(--surface)" aria-label={t("liveGame.matchContext")}>
-				<div className="flex items-center gap-3.5 px-4 py-3">
-					<div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-[10px] bg-(--control)">
-						{mapArt && <img src={mapArt} alt="" className="h-full w-full object-cover" />}
-					</div>
+			{/*
+			 * One banner instead of a summary card plus counters: map art, phase,
+			 * the agent-select countdown or the live score, lock counts, and both
+			 * teams' average rank on one bar.
+			 */}
+			<section
+				data-live-banner=""
+				className="relative overflow-hidden rounded-[12px] border border-(--border) bg-(--control)"
+				aria-label={t("liveGame.matchContext")}
+			>
+				{(mapSplashArt ?? mapArt) && (
+					<img src={(mapSplashArt ?? mapArt)!} alt="" aria-hidden="true" className="absolute inset-0 size-full object-cover" />
+				)}
+				<div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(105deg,rgba(12,12,14,0.95)_38%,rgba(12,12,14,0.5))]" />
+				<div className="relative flex items-center gap-4 px-4 pb-3 pt-3.5">
 					<div className="min-w-0 flex-1">
-						<p className="truncate text-[17px] leading-tight font-semibold text-(--text-primary)">
-							{map || <span aria-label={t("liveGame.unavailable")}>—</span>}
+						<p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-white/65">
+							<span className="h-1.5 w-1.5 rounded-full bg-(--accent-selected) animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+							{[stateLabel, queue].filter(Boolean).join(" · ")}
 						</p>
-						<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-							<span className="flex items-center gap-1.5 rounded-full border border-(--accent-border) bg-(--accent-soft) px-2 py-0.5 text-[10px] font-medium text-(--accent-selected)">
-								<span className="h-1.5 w-1.5 rounded-full bg-(--accent-selected) animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-								{stateLabel}
-							</span>
-							{queue && <span className="rounded-full border border-(--border) px-2 py-0.5 text-[10px] text-(--text-secondary)">{queue}</span>}
+						<h2 className="mt-0.5 truncate text-[24px] font-extrabold uppercase leading-tight tracking-[0.06em] text-white">
+							{map || <span aria-label={t("liveGame.unavailable")}>—</span>}
+						</h2>
+						<div className="mt-2 flex flex-wrap items-center gap-1.5">
 							{isPregame && (
-								<span className="rounded-full border border-(--border) px-2 py-0.5 text-[10px] text-(--text-secondary)">
-									{t("liveGame.pregameRoster", { ally: allyCount, enemy: enemyCount, total: snapshot.players.length })}
+								<span data-allies-locked="" className="rounded-full border border-(--accent-border) bg-(--accent-soft) px-2 py-0.5 text-[10px] font-medium text-(--accent-selected)">
+									{t("liveGame.alliesLocked", { count: alliesLocked, total: allyCount })}
+								</span>
+							)}
+							{isPregame && typeof snapshot.match?.enemyLockCount === "number" && (
+								<span className="rounded-full border border-white/15 bg-black/30 px-2 py-0.5 text-[10px] text-white/75">
+									{t("liveGame.enemiesLocked", { count: snapshot.match.enemyLockCount, total: snapshot.match.enemyTeamSize ?? 5 })}
+								</span>
+							)}
+							{parties > 0 && (
+								<span className="rounded-full border border-white/15 bg-black/30 px-2 py-0.5 text-[10px] text-white/75">
+									{t("liveGame.partiesCount", { count: parties })}
+								</span>
+							)}
+							{!isPregame && (
+								<span className="rounded-full border border-white/15 bg-black/30 px-2 py-0.5 text-[10px] text-white/75">
+									{t("liveGame.rosterCount", { count: snapshot.players.length })}
 								</span>
 							)}
 						</div>
 					</div>
-					<div className="flex shrink-0 items-center gap-1.5">
-						{matchup && (
+					{isPregame && secondsLeft !== null ? (
+						<div data-countdown="" className="shrink-0 text-right">
+							<p className="text-[10px] font-bold uppercase tracking-[0.12em] text-white/60">{t("liveGame.timeLeft")}</p>
+							<p className={`text-[30px] font-extrabold leading-none [font-variant-numeric:tabular-nums] ${secondsLeft <= 10 ? "text-(--signal-neg)" : "text-white"}`}>
+								{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}
+							</p>
+						</div>
+					) : snapshot.state === "coregame" && snapshot.match?.score ? (
+						<div data-live-score="" className="shrink-0 text-right">
+							<p className="text-[10px] font-bold uppercase tracking-[0.12em] text-white/60">
+								{t("liveGame.roundNumber", { round: snapshot.match.score.ally + snapshot.match.score.enemy + 1 })}
+							</p>
+							<p className="text-[30px] font-extrabold leading-none [font-variant-numeric:tabular-nums]">
+								<span style={{ color: teamMeta(self ?? "Ally", t).color }}>{snapshot.match.score.ally}</span>
+								<span className="text-white/50">–</span>
+								<span className="text-(--signal-neg)">{snapshot.match.score.enemy}</span>
+							</p>
+						</div>
+					) : null}
+					<div className="flex shrink-0 flex-col items-end gap-1.5 self-start">
+						<div className="flex items-center gap-1.5">
+							{matchup && (
+								<button
+									type="button"
+									onClick={() => setSummaryExpanded((current) => !current)}
+									aria-expanded={summaryExpanded}
+									aria-controls={summaryId}
+									aria-label={t(summaryExpanded ? "liveGame.collapseSummary" : "liveGame.expandSummary")}
+									className={`flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-[11px] font-medium backdrop-blur-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] ${
+										summaryExpanded
+											? "border-(--accent-border) bg-(--accent-soft) text-(--accent-selected)"
+											: "border-white/15 bg-black/35 text-white/85 hover:bg-black/55"
+									}`}
+								>
+									{t("liveGame.matchup")}
+									<FaChevronDown className={`h-2.5 w-2.5 transition-transform motion-reduce:transition-none ${summaryExpanded ? "rotate-180" : ""}`} />
+								</button>
+							)}
 							<button
 								type="button"
-								onClick={() => setSummaryExpanded((current) => !current)}
-								aria-expanded={summaryExpanded}
-								aria-controls={summaryId}
-								aria-label={t(summaryExpanded ? "liveGame.collapseSummary" : "liveGame.expandSummary")}
-								className={`flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-[11px] font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] ${
-									summaryExpanded
-										? "border-(--accent-border) bg-(--accent-soft) text-(--accent-selected)"
-										: "border-(--border) text-(--text-secondary) hover:bg-(--surface-hover) hover:text-(--text-primary)"
-								}`}
+								onClick={onRefresh}
+								disabled={refreshing}
+								aria-label={t(refreshing ? "liveGame.refreshing" : "liveGame.refresh")}
+								title={t(refreshing ? "liveGame.refreshing" : "liveGame.refresh")}
+								className="press-tile grid h-8 w-8 place-items-center rounded-[8px] border border-white/15 bg-black/35 text-white/85 backdrop-blur-sm transition-colors hover:bg-black/55 disabled:opacity-40 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] motion-reduce:transition-none"
 							>
-								{t("liveGame.matchup")}
-								<FaChevronDown className={`h-2.5 w-2.5 transition-transform motion-reduce:transition-none ${summaryExpanded ? "rotate-180" : ""}`} />
+								<FaArrowRotateRight className={`h-3 w-3 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} />
 							</button>
-						)}
-						<button
-							type="button"
-							onClick={onRefresh}
-							disabled={refreshing}
-							aria-label={t(refreshing ? "liveGame.refreshing" : "liveGame.refresh")}
-							title={t(refreshing ? "liveGame.refreshing" : "liveGame.refresh")}
-							className="press-tile grid h-8 w-8 place-items-center rounded-[8px] border border-(--border) text-(--text-secondary) transition-colors hover:bg-(--surface-hover) hover:text-(--text-primary) disabled:opacity-40 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] motion-reduce:transition-none"
-						>
-							<FaArrowRotateRight className={`h-3 w-3 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} />
-						</button>
+						</div>
 					</div>
 				</div>
 
-				<dl className="flex flex-wrap border-t border-(--line)">
-					{shownTeams.map((team) => {
-						const meta = teamMeta(team.id, t);
-						const tier = team.averageTier != null ? Math.round(team.averageTier) : null;
-						return (
-							<div key={team.id} className="min-w-36 flex-1 border-r border-(--line) px-4 py-2">
-								<dt className="flex items-center gap-1.5 text-[10px] text-(--text-muted)">
-									<span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.color }} aria-hidden="true" />
-									{meta.label} · {t("liveGame.teamAverage")}
-								</dt>
-								<dd className="mt-0.5 flex items-baseline gap-1.5">
-									<span className="text-[13px] font-semibold text-(--text-primary)" style={tier ? { color: tierColor(tier) } : undefined}>
-										{tier ? tierName(tier) : <span aria-label={t("liveGame.unavailable")}>—</span>}
+				{/* Average rank of the two teams on one bar, ally side first. */}
+				{shownTeams.length === 2 && (
+					<div data-rank-bar="" className="relative flex items-center gap-3 border-t border-white/10 bg-black/30 px-4 py-2 text-[11px]">
+						<span className="shrink-0 text-white/55">{t("liveGame.teamAverage")}</span>
+						{(() => {
+							const [mine, theirs] = shownTeams.map((team) => (team.averageTier != null ? Math.round(team.averageTier) : null));
+							const share = mine && theirs ? Math.min(85, Math.max(15, (mine / (mine + theirs)) * 100)) : 50;
+							return (
+								<>
+									<span className="shrink-0 font-semibold" style={mine ? { color: tierColor(mine) } : undefined}>
+										{mine ? tierName(mine) : "—"}
 									</span>
-									<span className="text-[10px] text-(--text-muted)">{t("liveGame.ratedPlayers", { count: team.ratedPlayers ?? 0 })}</span>
-								</dd>
-							</div>
-						);
-					})}
-					<div className="min-w-28 flex-1 border-r border-(--line) px-4 py-2">
-						<dt className="text-[10px] text-(--text-muted)">{t("liveGame.detectedParties")}</dt>
-						<dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-(--text-primary)">{parties}</dd>
+									<span aria-hidden="true" className="flex h-1.5 min-w-12 flex-1 overflow-hidden rounded-full">
+										<span style={{ width: `${share}%`, background: teamMeta(shownTeams[0]!.id, t).color }} />
+										<span className="flex-1" style={{ background: teamMeta(shownTeams[1]!.id, t).color }} />
+									</span>
+									<span className="shrink-0 font-semibold" style={theirs ? { color: tierColor(theirs) } : undefined}>
+										{theirs ? tierName(theirs) : "—"}
+									</span>
+								</>
+							);
+						})()}
 					</div>
-					<div className="min-w-28 flex-1 px-4 py-2">
-						<dt className="text-[10px] text-(--text-muted)">{t("liveGame.rosterSize")}</dt>
-						<dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-(--text-primary)">{snapshot.players.length}</dd>
-					</div>
-				</dl>
+				)}
 
 				{refreshError && (
-					<div role="status" className="flex items-center justify-between gap-3 border-t border-(--signal-neg)/20 bg-(--signal-neg)/8 px-4 py-2 text-[11px] text-(--signal-neg)">
+					<div role="status" className="relative flex items-center justify-between gap-3 border-t border-(--signal-neg)/20 bg-(--signal-neg)/15 px-4 py-2 text-[11px] text-(--signal-neg)">
 						<span className="truncate">{refreshError}</span>
 						<button type="button" onClick={onRefresh} className="shrink-0 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--signal-neg)">{t("liveGame.retry")}</button>
 					</div>
 				)}
 				{isPregame && enemyCount === 0 && (
-					<div role="status" className="border-t border-(--signal-warn)/20 bg-(--signal-warn)/8 px-4 py-2 text-[11px] text-(--signal-warn)">
+					<div role="status" className="relative border-t border-(--signal-warn)/20 bg-(--signal-warn)/15 px-4 py-2 text-[11px] text-(--signal-warn)">
 						{t(snapshot.match?.enemiesHidden ? "liveGame.enemyRosterHidden" : "liveGame.enemyRosterUnavailable")}
 					</div>
 				)}
 				{matchup && (
-					<div id={summaryId} hidden={!summaryExpanded}>
+					<div id={summaryId} hidden={!summaryExpanded} className="relative bg-(--surface)">
 						<LiveTeamMatchup matchup={matchup} mode={recentMode} />
 					</div>
 				)}
@@ -442,6 +611,8 @@ export const LiveScoutTable = ({ snapshot, assets, recent, refreshing, refreshEr
 									inMatch={inMatch}
 									agentFallback={agentFallback}
 									encounters={encounters}
+									showLock={isPregame && player.teamId === "Ally"}
+									lock={lockByPlayer.get(player.puuid.toLowerCase())}
 								/>
 							))}
 						</div>

@@ -179,9 +179,46 @@ pub async fn get_tokens(state: &RiotState, skip_cache: bool) -> Result<Value, Ri
         }
     }
     let tokens =
-        send_internal_request(state, "/entitlements/v1/token", reqwest::Method::GET, None).await?;
+        match send_internal_request(state, "/entitlements/v1/token", reqwest::Method::GET, None)
+            .await
+        {
+            Ok(tokens) => tokens,
+            Err(RiotError::LocalHttp { status }) => {
+                return Err(classify_token_failure(status, signed_in(state).await));
+            }
+            Err(error) => return Err(error),
+        };
     *state.tokens_cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((tokens.clone(), std::time::Instant::now()));
     Ok(tokens)
+}
+
+/// Whether the Riot Client has a signed-in session: `Some(false)` when its
+/// authorization endpoint answers with an HTTP error (no session), `None` when
+/// that can't be told (the client went away or timed out).
+async fn signed_in(state: &RiotState) -> Option<bool> {
+    match send_internal_request(
+        state,
+        "/rso-auth/v1/authorization",
+        reqwest::Method::GET,
+        None,
+    )
+    .await
+    {
+        Ok(_) => Some(true),
+        Err(RiotError::LocalHttp { .. } | RiotError::LoginRequired) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// At its sign-in screen the Riot Client answers the token request with a plain
+/// HTTP 400, which pages showed as "Riot Client request failed (HTTP 400)"
+/// instead of waiting for the sign-in. The status alone can't say why, so a
+/// second request confirms there is no session before calling it a sign-in.
+fn classify_token_failure(status: u16, signed_in: Option<bool>) -> RiotError {
+    match signed_in {
+        Some(false) => RiotError::LoginRequired,
+        _ => RiotError::LocalHttp { status },
+    }
 }
 
 /// Drop cached tokens so the next call re-reads them from the Riot Client.
@@ -480,6 +517,22 @@ pub fn urlencoding_encode(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_failure_is_a_sign_in_only_when_no_session_is_confirmed() {
+        // Sign-in screen: token 400 and the authorization check finds no session.
+        assert!(classify_token_failure(400, Some(false)).is_login_required());
+        // Signed in, so the 400 is a real fault and keeps its status.
+        assert!(matches!(
+            classify_token_failure(400, Some(true)),
+            RiotError::LocalHttp { status: 400 }
+        ));
+        // The check itself couldn't tell: never guess a sign-in.
+        assert!(matches!(
+            classify_token_failure(500, None),
+            RiotError::LocalHttp { status: 500 }
+        ));
+    }
 
     #[test]
     fn local_http_classification_uses_status_and_payload_fields() {

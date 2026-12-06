@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/social-preview.png" alt="ValoUtils" width="100%">
+  <img src="assets/readme/hero.webp" alt="ValoUtils: the Live Game page in agent select" width="100%">
 </p>
 
 <p align="center">
@@ -13,116 +13,124 @@
   <strong>English</strong> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-ValoUtils is an unofficial Windows desktop companion for VALORANT. It manages complete settings profiles and brings account, match, live-game, social, store, Battle Pass, and inventory information into one app. ValoUtils uses the Riot Client session already running on your PC, so there is no separate ValoUtils account or sign-in.
+ValoUtils is an unofficial Windows companion app for VALORANT. It shows who you're playing with and against, keeps your match history and chat, runs an in-game chat bot, and saves your game settings as profiles you can restore or share.
 
-## Features
+It uses the Riot Client that is already signed in on your PC. There is no ValoUtils account, and it never asks for your Riot password.
 
-### Profiles
+**[Download the latest version →](https://github.com/windowsedd/ValoUtils/releases/latest)**
 
-- Save your current VALORANT settings as named profiles and restore them later.
-- Rename, duplicate, delete, and inspect profiles without applying them.
-- Review decoded general, control, crosshair, audio, and video settings, including crosshair previews and profile comparisons.
-- Share a profile with a 10-character code that expires after 90 days, or import a code from another player.
+> Screenshots use made-up players and data.
 
-### Career and matches
-
-- View your current and peak competitive ranks, RR progress, and recent competitive updates.
-- Browse match history with map and agent artwork, score summaries, and expandable scoreboards.
-- Inspect player-level statistics including ACS, ADR, K/D/A, headshot percentage, and first bloods.
-- Open player profiles from match results for rank summaries and recent performance.
+## What it does
 
 ### Live Game
 
-- Follow your current party, pre-game lobby, or live match with automatic refreshes.
-- See teams, party groups, selected agents, competitive ranks, previous-act ranks, and recent form.
-- Keep the last useful snapshot visible through brief API outages and rate limits.
+<img src="assets/readme/live.webp" alt="Live Game during agent select" width="100%">
 
-### Friends and Chat
+- Every player in your party, agent select and match: rank, RR, peak rank, level, recent K/D, win rate, ACS and win or loss streaks.
+- Parties are detected and coloured, and players you've met in your last 10 matches are marked.
+- In agent select, see who instalocked, who is still choosing, and the time left. The **Lock order** tab lists every lock with its timing.
+- Open any player for their act ranks, skins and recent matches; each match opens its full scoreboard.
 
-- Browse your Riot friends with live presence, queue, map, score, party-size, and last-seen details.
-- Open friend profiles to review rank and recent match information.
-- Read and send direct messages, receive live presence updates, and translate messages in the app.
-- Use the chat command system for supported party, team, and all-chat actions while VALORANT is running.
+### Matches
 
-### Store, Battle Pass, and Inventory
+<img src="assets/readme/matches.webp" alt="Matches with a scoreboard open" width="100%">
 
-- Check daily offers, the featured bundle, accessories, Night Market offers, and currency balances.
-- Track current Battle Pass XP, level progress, and premium ownership.
-- Browse owned weapon skins and accessories with search and category filters.
+- Your whole match history, 20 at a time, sortable by date, K/D, kills, ACS or result.
+- Each match opens a full scoreboard: your stat line, accuracy, every player grouped by team with their party, duels, and a round-by-round kill timeline on the map.
+- Optional AI analysis of a match (only anonymous stats are sent, never names).
+- Finished matches are saved for 60 days, so they open instantly next time.
 
-### Tools and quality of life
+### Chat and friends
 
-- Look up players by `GameName#Tag` or PUUID, review their rank and recent matches, and browse your own inventory.
-- Use the built-in Riot API reference when developing or troubleshooting integrations.
-- Run the interface in English, Korean, or Traditional Chinese.
-- Receive minisign-verified updates on launch and during hourly checks when automatic updates are enabled.
+<img src="assets/readme/chat.webp" alt="Chat with a friend" width="100%">
 
-### Links (`valoutils://`)
+- Party, Team and All chat plus whispers in one place, with translation and invite/profile buttons.
+- Save your match chat (off by default) and read it back later in **History**, next to the match's scoreboard.
+- Friends list with live status, map and score. Star a friend to be notified when their match starts or ends, and optionally whisper them or invite them once it's over.
+- Chat from your phone on the same network or over Tailscale (off by default).
 
-The installer registers `valoutils://` links, so a link opens ValoUtils, or the window that is already running, on the right page.
+### In-game bot
+
+<img src="assets/readme/bot.webp" alt="The In-game Bot page with custom commands" width="100%">
+
+- Type commands like `/who`, `/rr`, `/last`, `/met` or `/help` in game chat; ValoUtils answers privately as the "ValoUtils Bot" friend.
+- Make your own commands (or add presets such as `.me` for your live stats) and automatic messages for agent select, match start and match end, with live variables (`{{my_rank}}`, `{{enemy_team_kd}}`, …) and optional AI-written text.
+- `/rage <player>` answers a tilted teammate or enemy calmly for you.
+- Party tools: create or join party codes, leave a party, dodge agent select.
+
+### Settings, updates and the rest
+
+<p>
+  <img src="assets/readme/settings.webp" alt="Settings" width="49%">
+  <img src="assets/readme/about.webp" alt="About with update switches" width="49%">
+</p>
+
+- **Profiles:** save your full VALORANT settings, compare and restore them, and share one with a 10-character code (valid 90 days). Crosshair codes and an AI crosshair generator are in Tools.
+- **Career, Store, Battle Pass and Bloomline:** ranks per act, daily shop and Night Market, battle pass progress, agent progression.
+- **AI agents (MCP):** let Claude, Cursor and other AI tools read your stats and matches through a local, token-protected server (off by default).
+- **Tray, startup and display:** keep running in the tray, open at Windows sign-in, pick the monitor.
+- **Updates:** signed automatic updates, with an optional beta channel (About page).
+- English, 한국어 and 繁體中文.
+
+## Install
+
+1. Download `ValoUtils_x.x.x_x64-setup.exe` from [Releases](https://github.com/windowsedd/ValoUtils/releases/latest). It installs for your user only; no administrator rights needed.
+2. Windows SmartScreen may warn on first launch because the installer isn't Authenticode-signed. Choose **More info → Run anyway**. Updates after that are verified by the app.
+3. Open ValoUtils. If the Riot Client isn't running, use **Launch with XMPP relay**; that's what lets the chat, presence and bot features work.
+
+**Requirements:** Windows 10 or 11 (x64) and the Riot Client. Close VALORANT before restoring a settings profile; the Riot Client applies it the next time the game starts.
+
+## Privacy
+
+- Your data stays on your PC under `%APPDATA%\ValoUtils`: settings, profiles, saved chat and the match database (`matches.db`). Logs are in `%LOCALAPPDATA%\com.windowsedd.valoutils\logs`.
+- ValoUtils talks to the Riot Client on your PC and Riot's game services, and downloads public game art from valorant-api.com.
+- It sends anonymous usage events to Aptabase. Turn this off in **Settings → General → Privacy**.
+- Text only leaves your PC for the features you use: a shared profile (pastes.dev), a translation (Google, DeepL or your AI provider) or an AI feature (the provider you set). AI never receives other players' names.
+
+## Links (`valoutils://`)
+
+The installer registers `valoutils://` links. A link opens ValoUtils, or the window already running, on the right page.
 
 | Link | Opens | Copy it from |
 | --- | --- | --- |
-| `valoutils://crosshair?code=<code>&name=<label>` | Tools → Crosshair generator, showing that crosshair with Copy code | **Copy link** in the crosshair generator |
-| `valoutils://player?riotId=<Name%23Tag>` or `?puuid=<puuid>` | Tools → Player lookup, already searching for that player | **Copy player link** on a looked-up player |
-| `valoutils://match?id=<match id>` | That match's full scoreboard over the current page | **Copy match link** on a saved match's scoreboard in Chat → History |
+| `valoutils://crosshair?code=<code>&name=<label>` | Tools → Crosshair generator with that crosshair | **Copy link** in the crosshair generator |
+| `valoutils://player?riotId=<Name%23Tag>` or `?puuid=<puuid>` | Tools → Player lookup for that player | **Copy player link** on a looked-up player |
+| `valoutils://match?id=<match id>` | That match's scoreboard over the current page | **Copy match link** on a saved match in Chat → History |
 
-Codes, Riot IDs, and names in a link are URL-encoded (for example `#` becomes `%23`). Links only work for people who have ValoUtils installed. Some apps, such as Discord, may not make them clickable; pasting one into a browser address bar or the Windows Run box (Win + R) opens it. Player and match links need a signed-in Riot Client, like the pages they open.
-
-## Requirements and privacy
-
-- Windows 10 or Windows 11 on x64 hardware.
-- **Riot Client must be running.** ValoUtils reads the local Riot Client lockfile to authenticate requests for the signed-in account.
-- **VALORANT must be closed before restoring a profile.** The Riot Client applies the restored settings the next time the game starts.
-
-ValoUtils does not ask for your Riot password and does not create a cloud account. Profiles and app configuration stay under `%APPDATA%\ValoUtils` on your PC. The app communicates with Riot's local client and private game services, fetches public game assets, and sends anonymous usage events to Aptabase. Profile data is uploaded to pastes.dev only when you explicitly create a share code. When you request a chat translation, the selected text is sent to your configured Google Translate or DeepL provider.
-
-## Installation
-
-Download the latest installer from [GitHub Releases](https://github.com/windowsedd/ValoUtils/releases/latest).
-
-| File | Notes |
-| --- | --- |
-| `ValoUtils_x.x.x_x64-setup.exe` | Per-user NSIS installer; administrator access is not required. |
-
-The installer is not currently Authenticode-signed, so Windows SmartScreen may show a warning on first launch. If you downloaded it from this repository's Releases page, select **More info → Run anyway**. Later updates are downloaded and verified by the app.
+Values are URL-encoded (`#` becomes `%23`). Links only work where ValoUtils is installed. If an app such as Discord doesn't make them clickable, paste the link into a browser address bar or the Windows Run box (Win + R). Player and match links need a signed-in Riot Client.
 
 ## Building from source
 
-You will need [Bun](https://bun.sh), a stable Rust toolchain using the MSVC target, and the standard [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows).
+You need [Bun](https://bun.sh), a stable Rust toolchain with the MSVC target, and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows).
 
 ```bash
 git clone https://github.com/windowsedd/ValoUtils.git
 cd ValoUtils
-
 bun install
-bun run dev
-bun run build
+bun run dev      # Vite + the Tauri app with hot reload
+bun run build    # release NSIS installer
 ```
 
-Run the frontend and Rust checks before submitting changes:
+Checks to run before a pull request:
 
 ```bash
 bun test
 bun run lint
-
 cd src-tauri
-cargo check
-cargo clippy
+cargo clippy --all-targets -- -D warnings
 cargo test --lib
 ```
 
-`bun run dev` starts Vite and the Tauri development app with hot reload. `bun run build` produces the release NSIS installer.
-
 ### Updater signing key
 
-`tauri.conf.json` embeds the updater public key, so `tauri build` refuses to bundle unless it can also find the matching private key:
+`tauri.conf.json` embeds the updater public key, so `bun run build` stops unless it can also find the matching private key:
 
 ```text
 A public key has been found, but no private key. Make sure to set `TAURI_SIGNING_PRIVATE_KEY` environment variable.
 ```
 
-The key must be exported into the shell that runs the build. A `.env` file is not enough — it only reaches the Vite frontend build, not the Tauri CLI child process. The key is an encrypted rsign secret key, so its password has to be set as well or the CLI stops to prompt for it.
+Export the key and its password in the shell that runs the build (a `.env` file only reaches Vite, not the Tauri CLI):
 
 ```bash
 export TAURI_SIGNING_PRIVATE_KEY="$(cat src-tauri/valoutils.key)"
@@ -136,52 +144,54 @@ $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
 bun run build
 ```
 
-The build then writes the installer and its updater signature to `src-tauri/target/release/bundle/nsis/`.
+The installer and its updater signature land in `src-tauri/target/release/bundle/nsis/`. `src-tauri/valoutils.key` is gitignored. To sign your own builds, run `bun run tauri signer generate -w src-tauri/valoutils.key` and put the printed public key in `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. Never commit the private key.
 
-`src-tauri/valoutils.key` is gitignored and is not part of a clone. To build your own signed installer, generate a keypair with `bun run tauri signer generate -w src-tauri/valoutils.key` and replace `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` with the public key it prints. Never commit the private key or any `.env` file holding it.
+### README images
+
+The images in `assets/readme/` are rendered with [Takumi](https://www.npmjs.com/package/takumi-js) from 1280×800 screenshots taken at 2× (one PNG per page: `live`, `matches`, `chat`, `bot`, `settings`, `about`):
+
+```bash
+bun run readme:images --shots path/to/screenshots
+```
 
 ## Architecture
 
 ```text
-src-tauri/          Rust backend
-  src/commands/     Tauri commands grouped by feature
-  src/riot/         Riot Client lockfile, local API, and pd/glz API clients
-  src/xmpp/         Riot chat connection and messaging
-  src/store.rs      JSON-backed local application storage
+src-tauri/          Rust backend (Tauri 2)
+  src/commands/     Tauri commands, one module per feature
+  src/riot/         Riot Client lockfile, local API, and pd/glz game API clients
+  src/xmpp/         Riot chat client
+  src/presence_proxy/  Local XMPP relay used by chat, presence and the bot
+  src/match_db.rs   SQLite cache of finished matches
+  src/store.rs      JSON settings and profile storage
 
-src/                React frontend running in WebView2
-  pages/            Product pages for profiles, matches, social, store, and tools
-  components/       Shared viewers, scoreboards, navigation, and controls
-  util/             Tauri IPC bridge, Riot helpers, assets, and shared utilities
+src/                React 19 frontend in WebView2
+  pages/            One page per sidebar entry
+  components/       Scoreboards, Live Game, settings and shared UI
+  util/             IPC helpers, Riot asset lookups, formatting
 ```
 
-Most frontend IPC goes through `src/util/tauri-bridge.ts`. The bridge maps channel names such as `settings:profile:load` to Rust commands such as `settings_profile_load`, then delivers command replies and backend events through the same listener interface. Profile-share imports use a small direct-`invoke()` helper in `src/util/share.ts`.
-
-For authentication, the Rust backend reads the Riot Client lockfile and communicates with the local client over `127.0.0.1`. Account and game data then comes from Riot's private Player Data (`pd`) and Game (`glz`) services. Chat uses a dedicated XMPP connection. Settings profiles remain encoded during local storage so restoring a profile does not discard unknown settings.
+The frontend calls Rust commands with `invoke()` and listens to backend events through `listenEvent` in `src/util/ipc.ts`. The backend reads the Riot Client lockfile to authenticate, talks to the local client over `127.0.0.1`, and fetches account and game data from Riot's Player Data (`pd`) and Game (`glz`) services. Settings profiles are stored still encoded, so restoring one never drops settings ValoUtils doesn't know about.
 
 ## Releases
 
 ### Testing a production build
 
-A release build is not a `bun run dev` session with a different flag: logging is compiled out, the frontend is the minified bundle, and the updater is live. Test it as its own thing before tagging.
-
-Build the installer as described under [Updater signing key](#updater-signing-key). Two artifacts matter:
+Build the installer as described above. Two files matter:
 
 ```text
-src-tauri/target/release/valoutils.exe                              the app itself
-src-tauri/target/release/bundle/nsis/ValoUtils_<version>_x64-setup.exe   what users run
+src-tauri/target/release/valoutils.exe                                    the app
+src-tauri/target/release/bundle/nsis/ValoUtils_<version>_x64-setup.exe    what users install
 ```
 
-Running the bare `.exe` is the fast check. Install through the NSIS installer when the change touches anything installer-shaped: shortcuts, the uninstall entry, or updating in place over an existing version.
+Running the bare `.exe` is the quick check; use the installer when shortcuts, the uninstall entry or updating in place matter. A release build differs from `bun run dev` in a few ways:
 
-Four things behave differently than in development:
+- **Logs** go to `%LOCALAPPDATA%\com.windowsedd.valoutils\logs\latest.log` (About → Open logs folder); earlier runs are kept as dated files. To get DevTools, turn on Settings → Advanced → Developer tools and restart.
+- **Data is shared with your normal install**: everything under `%APPDATA%\ValoUtils` is read and written by any build. Back it up before testing something that writes to it.
+- **The updater is live**: it checks on launch and every hour. Turn off Auto-update on the About page while testing so the build doesn't replace itself.
+- **Drafts aren't `latest`**: the updater reads `releases/latest/download/latest.json`, and GitHub doesn't count draft releases, so the workflow's draft is safe to inspect. Publishing it ships the update.
 
-- **There are no logs.** `tauri_plugin_log` is registered only under `debug_assertions`, so a production build prints nothing anywhere. To see the frontend console, set `openDevTools` to `true` in `%APPDATA%\ValoUtils\config.json` and relaunch — the `devtools` Cargo feature is compiled into release builds, so the inspector opens on startup.
-- **State is shared with your normal install.** Profiles and settings live in `%APPDATA%\ValoUtils\*.json` regardless of how the app was built, so a test build reads and writes the same files your day-to-day install uses. Back that folder up before testing anything that writes to it.
-- **The updater is running.** It checks on launch and hourly, gated by the `autoUpdate` config flag (default `true`). Set it to `false` while testing so a build you are inspecting does not replace itself with the published release.
-- **A draft release is not `latest`.** The updater endpoint is `releases/latest/download/latest.json`, and GitHub does not count drafts as latest, so the workflow's draft release is safe to inspect. Publishing it is the step that ships the update to everyone.
-
-Before tagging, confirm the version is consistent across `package.json`, `Cargo.toml` and `Cargo.lock` — the tag workflow fails on a mismatch:
+Check that the version matches across `package.json`, `Cargo.toml` and `Cargo.lock` before tagging; the release workflow fails on a mismatch:
 
 ```bash
 bun run version:check 1.0.9
@@ -189,15 +199,15 @@ bun run version:check 1.0.9
 
 ### Publishing
 
-The GitHub Actions release workflow runs for `v*` tags. It verifies that the tag matches the project version, builds and signs the Tauri updater artifacts, and creates a draft GitHub Release containing the NSIS installer and update manifest. From a clean `master` branch, use the release helper to synchronize version metadata and create the release commit and annotated tag before pushing:
+Pushing a `v*` tag runs the release workflow: it checks the tag against the project version, builds and signs the installer and updater files, and creates a draft GitHub Release. From a clean `master`:
 
 ```bash
 bun run version 1.0.8
 git push origin HEAD:master --follow-tags
 ```
 
+A push to the `beta` branch publishes a rolling `beta` pre-release that beta-channel users receive.
+
 ## Disclaimer
 
-ValoUtils is an unofficial third-party tool. It is not affiliated with, endorsed by, or connected to Riot Games. It relies on private Riot APIs that may change, become restricted, or stop working at any time.
-
-Restoring a profile overwrites your current VALORANT settings. Save your existing setup as a profile first if you may want to return to it.
+ValoUtils is an unofficial third-party tool. It is not affiliated with, endorsed by, or connected to Riot Games, and it relies on private Riot APIs that can change or stop working at any time. Restoring a profile overwrites your current VALORANT settings, so save your current setup as a profile first if you may want it back.

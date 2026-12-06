@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FaBook, FaCheck, FaCopy, FaEye, FaEyeSlash, FaIdCard, FaPlug, FaRotate } from "react-icons/fa6";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { reportIpcError } from "@/util/ipc";
 import { SectionCard } from "@/components/section-card";
 import { Switch } from "@/components/ui/switch";
@@ -152,7 +152,7 @@ export const McpSettings = ({ onOpenDocs }: { onOpenDocs: () => void }) => {
 		<SectionCard
 			id="settings-mcp"
 			title={t("mcp.section")}
-			accent="#38bdf8"
+
 			right={
 				<button type="button" onClick={onOpenDocs} className={buttonClass}>
 					<FaBook className="w-3 h-3" />

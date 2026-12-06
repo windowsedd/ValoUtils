@@ -421,7 +421,7 @@ async fn client_to_remote(
                                 let multi_line = match &command {
                                     BotCommand::Quick(quick) => Some(
                                         crate::commands::quick_stats::reply_lines(
-                                            *quick,
+                                            quick.clone(),
                                             crate::presence_proxy::app_handle(),
                                         )
                                         .await,
@@ -877,7 +877,7 @@ fn outgoing_group_presence_command(stanza: &str) -> Option<String> {
 fn run_room_quick(command: crate::riot::chat_command::QuickCommand) {
     tauri::async_runtime::spawn(async move {
         let lines =
-            crate::commands::quick_stats::reply_lines(command, crate::presence_proxy::app_handle()).await;
+            crate::commands::quick_stats::reply_lines(command.clone(), crate::presence_proxy::app_handle()).await;
         for line in lines {
             if let Err(error) = crate::presence_proxy::send_bot_direct(&line) {
                 log::warn!("Room {command:?} reply could not be delivered: {error:?}");

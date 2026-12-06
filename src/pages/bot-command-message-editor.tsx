@@ -22,7 +22,7 @@ export const CHAT_MESSAGE_LIMIT = 350;
 export const singleLine = (value: string) => value.replace(/\r?\n/g, " ");
 
 const toolButton =
-	"flex shrink-0 items-center gap-1.5 rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-secondary) transition-colors hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]";
+	"flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-secondary) transition-colors hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]";
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement;
 
@@ -172,11 +172,12 @@ const MessageField = ({
 					<div className="mt-2 flex gap-1.5">{tools}</div>
 				</>
 			) : (
-				<div className="flex min-w-0 gap-1.5">
+				// The input gets its own line; the tools sit under it.
+				<div className="flex min-w-0 flex-wrap gap-1.5">
 					<input
 						ref={inputRef as React.RefObject<HTMLInputElement>}
 						{...fieldProps}
-						className="min-w-0 flex-1 rounded-[6px] border border-(--border) bg-(--control) px-2 py-1.5 text-[12px] text-(--text-primary)"
+						className="w-full min-w-0 rounded-[6px] border border-(--border) bg-(--control) px-2 py-1.5 text-[12px] text-(--text-primary)"
 					/>
 					{tools}
 					{onExpand && (

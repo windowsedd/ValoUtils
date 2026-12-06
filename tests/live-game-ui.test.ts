@@ -61,7 +61,10 @@ describe("Live Match signed-in player marker", () => {
   });
 
   test("pregame roster shows both teams, hidden agents, and fallback copy", () => {
-    expect(table).toContain('t("liveGame.pregameRoster"');
+    // The banner counts locks per side instead of a "your team 5 · enemy 5" chip.
+    expect(table).toContain('"liveGame.alliesLocked"');
+    expect(table).toContain('"liveGame.enemiesLocked"');
+    expect(table).toContain("LockStatus");
     expect(table).toContain('"liveGame.enemyRosterUnavailable"');
     // Settings can hide the enemy team in agent select; the notice says so.
     expect(table).toContain('"liveGame.enemyRosterHidden"');
@@ -105,12 +108,15 @@ describe("Live Match signed-in player marker", () => {
     expect(table).toContain('error === "unavailable" ? t("liveGame.failedToLoad") : error');
   });
 
-  test("scrolls the summary and roster as one column beside the Events sidebar", () => {
+  test("scrolls the summary and roster as one column, with Lock order in its own tab", () => {
     // The roster used to be its own small scroll box under a floating Events
-    // panel; its sticky header covered expanded player details.
+    // panel; its sticky header covered expanded player details. Lock order was
+    // then a sidebar that took width from the roster; now it is a page tab.
     expect(table).not.toContain("overflow-y-auto");
     expect(table).toContain("sticky top-0");
-    expect(liveGamePage).toContain("min-w-0 flex-1 overflow-y-auto");
+    expect(liveGamePage).toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(liveGamePage).toContain("<PageTabs");
+    expect(liveGamePage).toContain('id: "locks"');
     expect(liveGamePage.indexOf("<LiveScoutTable")).toBeLessThan(liveGamePage.indexOf("<LiveEventLog"));
   });
 
