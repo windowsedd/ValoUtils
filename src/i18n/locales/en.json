@@ -374,7 +374,13 @@
     "rarity": "Rarity",
     "completeSets": "Complete sets",
     "melee": "Melee",
-    "listPriceNote": "Shop list prices (melee is 2× the gun price). Not actual payments."
+    "listPriceNote": "Shop list prices (melee is 2× the gun price). Not actual payments.",
+    "vpUsed": "VP used",
+    "rpUsed": "RP used",
+    "vpUsedBreakdown": "Skins {{skinsVp}} VP · {{passes}} Battle Passes ({{passVp}} VP)",
+    "rpUsedBreakdown": "{{levels}} upgrades ({{levelRp}} RP) · {{variants}} variants ({{chromaRp}} RP)",
+    "inWallet": "{{amount}} {{unit}} in wallet",
+    "spendEstimateNote": "VP uses shop list prices (melee is 2× gun) + 1,000 VP per Battle Pass; bundle and Night Market discounts aren't in Riot's API. RP counts 10 RP per upgrade level and 15 RP per variant."
   },
   "battlepass": {
     "title": "Battle Pass",

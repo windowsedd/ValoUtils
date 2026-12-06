@@ -126,6 +126,7 @@ Rust command conventions:
 | `friend:profile:get` | `friend_profile_get` | Player profile used by Friends and Tools (rank + matches) |
 | `store:get` | `store_get` | Storefront (daily, every featured bundle in `featuredBundles` — Riot often runs two — Night Market, accessories) + wallet; also saved per account in `cache.json` |
 | `store:cached` | `store_cached` | Last saved storefront for the signed-in account (no PD request), shown while `store_get` loads |
+| `inventory:get` | `inventory_get` | Owned cosmetics (`items`), unlocked skin chromas (`ownedChromaIds`), purchased contract IDs (`premiumContractIds`) and wallet balances; Tools → Inventory estimates VP used (shop skin list prices + 1,000 VP per Season Battle Pass) and RP used (10 RP per upgrade level + 15 RP per extra chroma across all owned skins) |
 | `battlepass:get` | `battlepass_get` | Act battle pass XP/level, owned premium contract ids, and active agent recruitment progress |
 | `bloomline:get` | `bloomline_get` | Read agent progression; optional agent UUID and expected account load equipped stat counters |
 | `chat:saved-match-details` | `chat_saved_match_details` | Map, mode, agent and result for a saved match chat; fetched once and stored in `match-chat-history.json` |

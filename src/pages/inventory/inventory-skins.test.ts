@@ -157,4 +157,76 @@ describe("purchased skin summary", () => {
     expect(summary.rarities.find((row) => row.tier === "Exclusive")?.count).toBe(3);
     expect(summary.rarities.find((row) => row.tier === "Ultra")?.count).toBe(1);
   });
+
+  test("calculates RP from upgrade levels and extra chromas (including pass skin variants) and VP with battle passes", () => {
+    const map = new Map<string, SkinRecord>();
+    const add = (record: SkinRecord) => {
+      map.set(record.skinId, record);
+      for (const lv of record.levelIds) map.set(lv, record);
+    };
+    add(
+      rec({
+        skinId: "reaver-vandal",
+        weaponId: "vandal",
+        weaponName: "Vandal",
+        tierName: "Premium",
+        levelIds: ["rv-1", "rv-2", "rv-3", "rv-4"],
+        chromaIds: ["rv-c0", "rv-c1", "rv-c2", "rv-c3"],
+      }),
+    );
+    add(
+      rec({
+        skinId: "pass-knife",
+        weaponId: "melee",
+        weaponName: "Melee",
+        melee: true,
+        tierName: "Deluxe",
+        levelIds: ["pk-1"],
+        chromaIds: ["pk-c0", "pk-c1", "pk-c2"],
+      }),
+    );
+
+    const ownedItems: InventoryItem[] = [
+      item("rv-1"),
+      item("rv-2"),
+      item("rv-3"),
+      item("rv-4"),
+      item("pk-1"),
+    ];
+    // Include base chromas (c0) to verify they cost 0 RP, plus 2 shop variants + 1 pass variant.
+    const ownedChromas = ["RV-C0", "rv-c1", "RV-C2", "pk-c0", "pk-c1"];
+    const passIds = new Set(["pk-1"]);
+    const owned = resolveOwnedSkins(ownedItems, map, passIds, ownedChromas);
+
+    const reaver = owned.find((skin) => skin.skinId === "reaver-vandal")!;
+    expect(reaver.upgradeLevels).toBe(3);
+    expect(reaver.variants).toBe(2);
+    expect(reaver.rp).toBe(3 * 10 + 2 * 15);
+
+    const passKnife = owned.find((skin) => skin.skinId === "pass-knife")!;
+    expect(passKnife.fromPass).toBe(true);
+    expect(passKnife.upgradeLevels).toBe(0);
+    expect(passKnife.variants).toBe(1);
+    expect(passKnife.rp).toBe(15);
+
+    const seasonContracts = new Set(["bp-act-1", "bp-act-2"]);
+    // Include duplicate, uppercase, and a non-Season contract (ignored).
+    const summary = summarizeSkins(
+      owned,
+      ownedItems,
+      passIds,
+      new Map(),
+      ["BP-ACT-1", "bp-act-1", "bp-act-2", "event-pass-free"],
+      seasonContracts,
+    );
+    expect(summary.totalVp).toBe(1775);
+    expect(summary.battlePassCount).toBe(2);
+    expect(summary.battlePassVp).toBe(2000);
+    expect(summary.totalVpUsed).toBe(3775);
+    expect(summary.upgradeLevels).toBe(3);
+    expect(summary.variants).toBe(3);
+    expect(summary.levelRp).toBe(30);
+    expect(summary.chromaRp).toBe(45);
+    expect(summary.totalRpUsed).toBe(75);
+  });
 });
