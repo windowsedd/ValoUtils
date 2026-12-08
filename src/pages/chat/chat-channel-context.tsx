@@ -1,6 +1,7 @@
 import type { ChatChannel } from "@/types/chat";
 import type { ChatRoomMember, ComposerCommandHint } from "./chat-model";
 import { PlayerCardAvatar } from "./player-card-avatar";
+import { SideTag } from "./chat-thread";
 import type { ReactNode } from "react";
 
 export type ChatRoomMemberView = ChatRoomMember & {
@@ -16,12 +17,14 @@ type RoomLabels = {
 	membersEmpty: string;
 	allies: string;
 	enemies: string;
+	ally: string;
+	enemy: string;
 	you: string;
 	noAgent: string;
 	commands: string;
 };
 
-const MemberRow = ({ member, labels }: { member: ChatRoomMemberView; labels: RoomLabels }) => (
+const MemberRow = ({ member, labels, showSide = false }: { member: ChatRoomMemberView; labels: RoomLabels; showSide?: boolean }) => (
 	<li className="flex items-center gap-2.5 rounded-[6px] px-2 py-1.5">
 		{member.agentIcon ? (
 			<img
@@ -43,6 +46,9 @@ const MemberRow = ({ member, labels }: { member: ChatRoomMemberView; labels: Roo
 					<span className="shrink-0 rounded-[4px] bg-(--accent-soft) px-1 text-[9px] font-semibold uppercase tracking-wide text-(--accent-selected)">
 						{labels.you}
 					</span>
+				)}
+				{showSide && (
+					<SideTag side={{ kind: member.side, label: member.side === "ally" ? labels.ally : labels.enemy }} />
 				)}
 			</span>
 			<span className="block truncate text-[10px] uppercase tracking-wide text-(--text-muted)">
@@ -117,7 +123,7 @@ export const ChatChannelContext = ({
 								<p className="px-2 pb-0.5 pt-1.5 text-[10px] font-medium text-(--text-muted)">{label}</p>
 								<ul>
 									{list.map((member) => (
-										<MemberRow key={member.puuid} member={member} labels={labels} />
+										<MemberRow key={member.puuid} member={member} labels={labels} showSide />
 									))}
 								</ul>
 							</div>

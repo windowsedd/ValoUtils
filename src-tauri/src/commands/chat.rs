@@ -1,6 +1,7 @@
 use crate::riot::api;
 use crate::riot::client::{self as riot_client, is_login_required_error, RiotState};
 use crate::riot::error::RiotError;
+use crate::riot::models::ChatChannel;
 use crate::store::ConfigStore;
 use crate::translate;
 use crate::xmpp;
@@ -1390,6 +1391,180 @@ fn unique_messages(messages: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
+struct SummaryParts<'a> {
+    own_puuid: &'a str,
+    messages: Vec<Value>,
+    party: String,
+    team: String,
+    all: String,
+    match_room: String,
+    conversations: Vec<Value>,
+    friends: Vec<Value>,
+    party_debug: Value,
+}
+
+/// Remembers the match rooms, saves captured match chat and builds the
+/// `chat_get` reply.
+fn chat_summary(app: &AppHandle, parts: SummaryParts<'_>) -> Value {
+    let SummaryParts {
+        own_puuid,
+        messages,
+        party: final_party_room,
+        team: match_team_final,
+        all: match_all_final,
+        match_room: match_final,
+        conversations: conversation_metadata,
+        friends,
+        party_debug,
+    } = parts;
+    let own_puuid = own_puuid.to_string();
+    let mut last_match = LAST_MATCH_CHAT.lock().unwrap_or_else(|e| e.into_inner());
+    let (match_team_final, match_all_final, match_ended) =
+        last_match.rooms(&own_puuid, &match_team_final, &match_all_final);
+    let messages = unique_messages(attach_messages_to_rooms(
+        messages,
+        &final_party_room,
+        &match_team_final,
+        &match_all_final,
+    ));
+    let messages = last_match.messages(messages, match_ended);
+    drop(last_match);
+
+    // Ended rooms are only an in-memory fallback. Do not re-save them after Clear history.
+    let (saved_matches, saved_history_error) = match crate::match_chat_history::capture(
+        &own_puuid,
+        if match_ended { &[] } else { &messages },
+        crate::match_chat_history::current_roster(app).as_ref(),
+        &app.state::<ConfigStore>(),
+    ) {
+        Ok(matches) => (matches, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+
+    let conversation_metadata = merge_room_conversations(
+        conversation_metadata,
+        &final_party_room,
+        &match_team_final,
+        &match_all_final,
+    );
+    let conversation_metadata = if match_ended {
+        mark_ended_rooms(conversation_metadata, &match_team_final, &match_all_final)
+    } else {
+        conversation_metadata
+    };
+
+    json!({
+        "success": true,
+        "ownerPuuid": own_puuid,
+        "savedMatches": saved_matches,
+        "savedHistoryError": saved_history_error,
+        "messages": messages,
+        "rooms": {
+            "party": final_party_room,
+            "match": match_final,
+            "matchTeam": match_team_final,
+            "matchAll": match_all_final,
+            "_partyXmppDebug": party_debug,
+        },
+        "conversations": conversation_metadata,
+        "friends": friends,
+        "fetchedAt": chrono_iso_now(),
+    })
+}
+
+/// The relay is carrying the game's chat session.
+fn relay_chat_available() -> bool {
+    crate::presence_proxy::controller().snapshot().active_connections > 0
+        && relay_own_puuid().is_some()
+}
+
+/// The game's own PUUID: its nickname in the rooms it joined.
+fn relay_own_puuid() -> Option<String> {
+    let resource = crate::presence_proxy::last_group_muc_resource(ChatChannel::Party);
+    looks_like_puuid(&resource).then(|| resource.to_ascii_lowercase())
+}
+
+/// Party/Team/All from what the relay saw the game join, for when the Riot
+/// Client signed out under a running game. Friends need the Riot Client.
+fn relay_chat_summary(app: &AppHandle) -> Value {
+    let Some(own_puuid) = relay_own_puuid() else {
+        return json!({ "success": false, "code": "loginRequired", "error": RiotError::LoginRequired });
+    };
+    let state = crate::presence_proxy::presence_match_state().session_loop_state;
+    let rooms = relay_rooms(state.as_deref(), |channel| {
+        crate::presence_proxy::last_group_muc_jid(channel)
+    });
+    let messages = crate::presence_proxy::live_chat_transcript()
+        .into_iter()
+        .filter(|line| !line.is_self)
+        .filter_map(|line| serde_json::to_value(line.chat_message(&own_puuid)?).ok())
+        .collect();
+    let mut reply = chat_summary(
+        app,
+        SummaryParts {
+            own_puuid: &own_puuid,
+            messages,
+            match_room: if rooms.team.is_empty() {
+                rooms.all.clone()
+            } else {
+                rooms.team.clone()
+            },
+            party: rooms.party,
+            team: rooms.team,
+            all: rooms.all,
+            conversations: Vec::new(),
+            friends: Vec::new(),
+            party_debug: Value::Null,
+        },
+    );
+    if let Some(object) = reply.as_object_mut() {
+        object.insert("relayOnly".into(), json!(true));
+    }
+    reply
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RelayRooms {
+    party: String,
+    team: String,
+    all: String,
+}
+
+/// Team/All only while the game says it is in that phase: the relay keeps a
+/// finished match's rooms, which [`LastMatchChat`] already shows read-only.
+fn relay_rooms(
+    session_loop_state: Option<&str>,
+    observed: impl Fn(ChatChannel) -> Option<String>,
+) -> RelayRooms {
+    let state = session_loop_state.unwrap_or("").to_ascii_uppercase();
+    let room = |channel: ChatChannel, service: &str| {
+        observed(channel)
+            .filter(|room| channel.matches_cid(room) && room.to_ascii_lowercase().contains(service))
+            .unwrap_or_default()
+    };
+    let (team, all) = match state.as_str() {
+        "INGAME" => (
+            room(ChatChannel::Team, "@ares-coregame"),
+            room(ChatChannel::All, "@ares-coregame"),
+        ),
+        "PREGAME" => {
+            let pregame = room(ChatChannel::Pregame, "@ares-pregame");
+            let team = if pregame.is_empty() {
+                room(ChatChannel::Team, "@ares-pregame")
+            } else {
+                pregame
+            };
+            (team, String::new())
+        }
+        _ => (String::new(), String::new()),
+    };
+    RelayRooms {
+        party: room(ChatChannel::Party, "@ares-parties"),
+        team,
+        all,
+    }
+}
+
 #[tauri::command]
 pub async fn chat_get(app: AppHandle, riot: State<'_, RiotState>) -> Result<Value, ()> {
     ensure_chat_forwarders(&app);
@@ -1562,63 +1737,30 @@ pub async fn chat_get(app: AppHandle, riot: State<'_, RiotState>) -> Result<Valu
         if current_tokens.get("subject").and_then(Value::as_str) != Some(own_puuid.as_str()) {
             return Err(RiotError::LoginRequired);
         }
-        let mut last_match = LAST_MATCH_CHAT.lock().unwrap_or_else(|e| e.into_inner());
-        let (match_team_final, match_all_final, match_ended) =
-            last_match.rooms(&own_puuid, &match_team_final, &match_all_final);
-        let messages = unique_messages(attach_messages_to_rooms(
-            messages,
-            &final_party_room,
-            &match_team_final,
-            &match_all_final,
-        ));
-        let messages = last_match.messages(messages, match_ended);
-        drop(last_match);
-
-        // Ended rooms are only an in-memory fallback. Do not re-save them after Clear history.
-        let (saved_matches, saved_history_error) = match crate::match_chat_history::capture(
-            &own_puuid,
-            if match_ended { &[] } else { &messages },
-            crate::match_chat_history::current_roster(&app).as_ref(),
-            &app.state::<ConfigStore>(),
-        ) {
-            Ok(matches) => (matches, None),
-            Err(error) => (Vec::new(), Some(error)),
-        };
-
-        let conversation_metadata = merge_room_conversations(
-            conversation_metadata,
-            &final_party_room,
-            &match_team_final,
-            &match_all_final,
-        );
-        let conversation_metadata = if match_ended {
-            mark_ended_rooms(conversation_metadata, &match_team_final, &match_all_final)
-        } else {
-            conversation_metadata
-        };
-
-        Ok(json!({
-            "success": true,
-            "ownerPuuid": own_puuid,
-            "savedMatches": saved_matches,
-            "savedHistoryError": saved_history_error,
-            "messages": messages,
-            "rooms": {
-                "party": final_party_room,
-                "match": match_final,
-                "matchTeam": match_team_final,
-                "matchAll": match_all_final,
-                "_partyXmppDebug": party_debug,
+        Ok(chat_summary(
+            &app,
+            SummaryParts {
+                own_puuid: &own_puuid,
+                messages,
+                party: final_party_room,
+                team: match_team_final,
+                all: match_all_final,
+                match_room: match_final,
+                conversations: conversation_metadata,
+                friends,
+                party_debug,
             },
-            "conversations": conversation_metadata,
-            "friends": friends,
-            "fetchedAt": chrono_iso_now(),
-        }))
+        ))
     }
     .await;
 
     Ok(match result {
         Ok(v) => v,
+        // VALORANT can outlive the Riot Client's own sign-in. Launched through the
+        // relay, its rooms and lines still pass through ValoUtils.
+        Err(e) if is_login_required_error(&e) && relay_chat_available() => {
+            relay_chat_summary(&app)
+        }
         Err(e) => {
             let code = if is_login_required_error(&e) {
                 json!("loginRequired")
@@ -1889,6 +2031,35 @@ fn chrono_iso_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relay_rooms_follow_the_game_phase() {
+        let observed = |channel: ChatChannel| {
+            Some(
+                match channel {
+                    ChatChannel::Party => "p-1@ares-parties.jp1.pvp.net",
+                    ChatChannel::Team => "m1-blue@ares-coregame.jp1.pvp.net",
+                    ChatChannel::All => "m1-all@ares-coregame.jp1.pvp.net",
+                    ChatChannel::Pregame => "m1-blue@ares-pregame.jp1.pvp.net",
+                }
+                .to_string(),
+            )
+        };
+        let in_game = relay_rooms(Some("INGAME"), observed);
+        assert_eq!(in_game.party, "p-1@ares-parties.jp1.pvp.net");
+        assert_eq!(in_game.team, "m1-blue@ares-coregame.jp1.pvp.net");
+        assert_eq!(in_game.all, "m1-all@ares-coregame.jp1.pvp.net");
+
+        let pregame = relay_rooms(Some("pregame"), observed);
+        assert_eq!(pregame.team, "m1-blue@ares-pregame.jp1.pvp.net");
+        assert!(pregame.all.is_empty());
+
+        // A finished match's rooms stay observed; LastMatchChat shows them ended.
+        let menus = relay_rooms(Some("MENUS"), observed);
+        assert_eq!(menus.party, "p-1@ares-parties.jp1.pvp.net");
+        assert!(menus.team.is_empty() && menus.all.is_empty());
+        assert_eq!(relay_rooms(None, |_| None), RelayRooms::default());
+    }
 
     const TEAM: &str = "m1-blue@ares-coregame.ap.pvp.net";
     const ALL: &str = "m1-all@ares-coregame.ap.pvp.net";

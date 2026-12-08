@@ -731,6 +731,17 @@ describe("chat room members", () => {
     expect(chatModel.chatRoomMembers(players, "party", true)).toHaveLength(4);
   });
 
+  test("all-chat senders are ally or enemy relative to your own team", () => {
+    const from = (sender: string) => message({ sender });
+    expect(chatModel.chatSenderSide(from("solo@ares-coregame.jp1.pvp.net"), players)).toBe("ally");
+    expect(chatModel.chatSenderSide(from("ENEMY"), players)).toBe("enemy");
+    // Your team is the reference, whichever colour it plays.
+    const red = players.map((p) => ({ ...p, teamId: p.teamId === "Red" ? "Blue" : "Red" }));
+    expect(chatModel.chatSenderSide(from("enemy"), red)).toBe("enemy");
+    expect(chatModel.chatSenderSide(from("stranger"), players)).toBeNull();
+    expect(chatModel.chatSenderSide(from("enemy"), [player("enemy", "Red")])).toBeNull();
+  });
+
   test("lobby members carry their player card for the portrait", () => {
     const lobby = [player("me", null, { isSelf: true, cardId: "CARD-1" })];
     expect(chatModel.chatRoomMembers(lobby, "party", true)[0].cardId).toBe("card-1");

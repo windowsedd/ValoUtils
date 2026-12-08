@@ -77,7 +77,20 @@ export type ChatThreadSender = {
 	cardId?: string | null;
 	/** Fit the icon instead of cropping it (logos rather than portraits). */
 	iconContain?: boolean;
+	/** All chat: which side the sender plays on, with its label. */
+	side?: { kind: "ally" | "enemy"; label: string } | null;
 };
+
+/** Ally blue / enemy red, as in-game all chat colours them. */
+export const SideTag = ({ side }: { side: { kind: "ally" | "enemy"; label: string } }) => (
+	<span
+		className={`shrink-0 rounded-[4px] px-1 text-[9px] font-semibold uppercase tracking-wide ${
+			side.kind === "ally" ? "bg-[#60a5fa]/15 text-[#60a5fa]" : "bg-[#f87171]/15 text-[#f87171]"
+		}`}
+	>
+		{side.label}
+	</span>
+);
 
 const SenderAvatar = ({
 	name,
@@ -284,6 +297,7 @@ export const ChatThread = ({
 									{opensGroup && !message.isSelf && (
 										<p className="mb-1 flex max-w-full items-baseline gap-1.5">
 											<span className="truncate text-[12px] font-semibold text-(--text-primary)">{name}</span>
+											{sender?.side && <SideTag side={sender.side} />}
 											{sender?.agentLabel && (
 												<span className="shrink-0 text-[10px] uppercase tracking-wide text-(--text-muted)">
 													{sender.agentLabel}

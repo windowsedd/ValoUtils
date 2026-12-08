@@ -6,7 +6,11 @@ import { queueLabel } from "@/util/valorant-queues";
 import { tierColor, tierName } from "@/util/valorant-ranks";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { FaArrowRotateRight, FaChevronDown } from "react-icons/fa6";
-import { LuCrosshair } from "react-icons/lu";
+import { LuCopy, LuCrosshair, LuFingerprint } from "react-icons/lu";
+import { invoke } from "@tauri-apps/api/core";
+import { gooeyToast as toast } from "goey-toast";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { reportIpcError } from "@/util/ipc";
 import { useTranslation } from "react-i18next";
 import { partyColor, rowAccentColor } from "./party-accent";
 import { EncounterBadge } from "@/components/encounter-badge";
@@ -187,7 +191,9 @@ const SkinImage = ({
 	alt,
 	className,
 	mark,
+	title,
 }: {
+	title?: string;
 	src: string | null | undefined;
 	fallback: string | null | undefined;
 	alt: string;
@@ -202,6 +208,7 @@ const SkinImage = ({
 		<img
 			src={current}
 			alt={alt}
+			title={title}
 			onError={() => setFailed((list) => [...list, current])}
 			className={`${className} ${current === fallback && current !== src ? "opacity-40" : ""}`}
 		/>
@@ -213,6 +220,8 @@ const SkinCard = ({ weapon, slot, label, assets }: { weapon: WeaponSkin; slot: L
 	const key = weaponSkinKey(weapon);
 	const skin = key ? assets.skins.get(key) : null;
 	const name = skin ? localize(skin.name) : weapon?.skinId ? label : t("liveGame.unavailable");
+	const variant = localize(skin?.variant);
+	const level = skin?.level && skin.levels && skin.levels > 1 ? t("liveGame.skinLevel", { level: skin.level, max: skin.levels }) : "";
 	return (
 		<div className="min-w-0 rounded-[10px] border border-(--line) bg-(--surface) px-2 py-1.5">
 			<div className="h-7 flex items-center justify-center">
@@ -228,6 +237,12 @@ const SkinCard = ({ weapon, slot, label, assets }: { weapon: WeaponSkin; slot: L
 			</div>
 			<p className="mt-1 text-[10px] uppercase tracking-wider text-gray-600">{label}</p>
 			<p className="text-xs text-gray-300 truncate" title={name}>{name}</p>
+			{(variant || level) && (
+				<p className="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-gray-500" title={[variant, level].filter(Boolean).join(" · ")}>
+					{skin?.swatch && variant && <img src={skin.swatch} alt="" className="size-3 shrink-0 rounded-sm" />}
+					<span className="truncate">{[variant, level].filter(Boolean).join(" · ")}</span>
+				</p>
+			)}
 		</div>
 	);
 };
@@ -262,6 +277,14 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 	const partyLabel = player.party ? t("liveGame.partyDetected", { party: player.party }) : null;
 	const peakAct = player.peakSeasonId ? assets.seasons.get(player.peakSeasonId.toLowerCase())?.label : null;
 	const detailsId = `live-player-${player.puuid.replace(/[^a-z0-9]/gi, "-")}`;
+	// A hidden name stays hidden here too; the PUUID is not a display name.
+	const riotId = nameHidden || !player.gameName ? "" : displayName;
+	const copyValue = (value: string, done: string, event: string) => {
+		invoke("clipboard_set", { args: [value] })
+			.then(() => toast.success(done))
+			.catch(reportIpcError);
+		invoke("analytics_track", { args: [event] }).catch(reportIpcError);
+	};
 	const seasonStarts = useMemo(
 		() => new Map([...assets.seasons].map(([id, season]) => [id, season.startMillis])),
 		[assets.seasons],
@@ -281,73 +304,92 @@ const PlayerRow = ({ player, assets, stats, expanded, onToggle, teamLabel, recen
 	}, [defaultSeasonId, player.competitiveSeasons, selectedSeasonId]);
 	return (
 		<div className="border-b border-(--line) last:border-0" style={{ borderLeft: `3px solid ${rowAccentColor(player.party)}` }}>
-			<button
-				type="button"
-				onClick={onToggle}
-				aria-expanded={expanded}
-				aria-controls={detailsId}
-				aria-label={`${t(expanded ? "liveGame.collapsePlayer" : "liveGame.expandPlayer", { player: displayName })}, ${teamLabel}${partyLabel ? `, ${partyLabel}` : ""}`}
-				className={`w-full min-h-12 grid ${ROSTER_COLUMNS} items-center gap-2 px-3 py-1.5 text-left hover:bg-white/4 focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-soft)] transition-colors motion-reduce:transition-none`}
-			>
-				<div className="flex items-center gap-2 min-w-0">
-					<div className="relative w-8 h-9 rounded-md bg-white/5 overflow-hidden shrink-0">
-						{(agent?.icon ?? card?.icon) && (
-							<img
-								src={agent?.icon ?? card?.icon}
-								alt={agentName}
-								// Only hovering, not locked: the agent shows faded.
-								className={`w-full h-full object-cover ${showLock && player.selection === "selected" ? "opacity-45 grayscale-[60%]" : ""}`}
-							/>
-						)}
-						{player.level != null && <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[8px] text-white text-center">{player.level}</span>}
-					</div>
-					<div className="min-w-0 flex-1">
-						<p className="flex items-center gap-1.5 text-xs font-semibold text-white" title={displayName}>
-							<span className="truncate">{displayName}</span>
-							{player.isSelf && <span className="shrink-0 rounded-[5px] border border-(--accent-border) bg-(--accent-soft) px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-(--accent-selected)">{t("liveGame.me")}</span>}
-							<StreakBadge state={stats} />
-							{!player.isSelf && (
-								<EncounterBadge encounter={encounterFor(encounters, player.puuid)} recentMatches={encounters?.recentMatches ?? 0} />
-							)}
-						</p>
-						<p className="flex min-w-0 items-center gap-1.5 text-[10px] text-gray-500">
-							{showLock && <LockStatus player={player} lock={lock} />}
-							<span className="truncate">
-								{agentName || t("liveGame.unavailable")}
-								{player.party && <span style={{ color: partyColor(player.party) }}> · {partyLabel}</span>}
-							</span>
-						</p>
-					</div>
-				</div>
-				<div className="hidden @min-[63rem]:flex items-center min-w-0">
-					{player.party && <span className="text-[10px] font-medium truncate" style={{ color: partyColor(player.party) }}>{player.party}</span>}
-				</div>
-				<RankValue tier={player.currentTier} assets={assets} />
-				<RrValue tier={player.currentTier} rr={player.currentRR} stats={stats} />
-				<div className="hidden @min-[51rem]:block"><RankValue tier={player.peakTier} act={peakAct ?? undefined} assets={assets} /></div>
-				<StatValue state={stats} field="kd" />
-				<StatValue state={stats} field="winRate" />
-				<div className="hidden @min-[51rem]:block"><StatValue state={stats} field="acs" /></div>
-				<div className="hidden @min-[51rem]:block"><StatValue state={stats} field="dpr" /></div>
-				<div className="hidden @min-[63rem]:flex items-center gap-1">
-					{player.loadout ? (["vandal", "phantom", "knife"] as const).map((slot) => {
-						const weapon = player.loadout![slot];
-						const key = weaponSkinKey(weapon);
-						const skin = assets.skins.get(key ?? "");
-						return (
-							<SkinImage
-								key={`${slot}:${key ?? ""}`}
-								src={skin?.icon}
-								fallback={assets.weapons.get(LOADOUT_WEAPONS[slot])?.icon}
-								alt=""
-								className="w-7 h-5 object-contain"
-								mark={<span aria-label={t("liveGame.unavailable")} className="w-5 h-1 rounded bg-white/10" />}
-							/>
-						);
-					}) : <span aria-label={t("liveGame.unavailable")} className="text-gray-700">—</span>}
-				</div>
-				<FaChevronDown className={`justify-self-end text-gray-500 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
-			</button>
+			{/* Right click (or the context-menu key) copies the Riot ID or PUUID. */}
+			<ContextMenu>
+				<ContextMenuTrigger asChild>
+					<button
+						type="button"
+						onClick={onToggle}
+						aria-expanded={expanded}
+						aria-controls={detailsId}
+						aria-label={`${t(expanded ? "liveGame.collapsePlayer" : "liveGame.expandPlayer", { player: displayName })}, ${teamLabel}${partyLabel ? `, ${partyLabel}` : ""}`}
+						className={`w-full min-h-12 grid ${ROSTER_COLUMNS} items-center gap-2 px-3 py-1.5 text-left hover:bg-white/4 focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-soft)] transition-colors motion-reduce:transition-none`}
+					>
+						<div className="flex items-center gap-2 min-w-0">
+							<div className="relative w-8 h-9 rounded-md bg-white/5 overflow-hidden shrink-0">
+								{(agent?.icon ?? card?.icon) && (
+									<img
+										src={agent?.icon ?? card?.icon}
+										alt={agentName}
+										// Only hovering, not locked: the agent shows faded.
+										className={`w-full h-full object-cover ${showLock && player.selection === "selected" ? "opacity-45 grayscale-[60%]" : ""}`}
+									/>
+								)}
+								{player.level != null && <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[8px] text-white text-center">{player.level}</span>}
+							</div>
+							<div className="min-w-0 flex-1">
+								<p className="flex items-center gap-1.5 text-xs font-semibold text-white" title={displayName}>
+									<span className="truncate">{displayName}</span>
+									{player.isSelf && <span className="shrink-0 rounded-[5px] border border-(--accent-border) bg-(--accent-soft) px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-(--accent-selected)">{t("liveGame.me")}</span>}
+									<StreakBadge state={stats} />
+									{!player.isSelf && (
+										<EncounterBadge encounter={encounterFor(encounters, player.puuid)} recentMatches={encounters?.recentMatches ?? 0} />
+									)}
+								</p>
+								<p className="flex min-w-0 items-center gap-1.5 text-[10px] text-gray-500">
+									{showLock && <LockStatus player={player} lock={lock} />}
+									<span className="truncate">
+										{agentName || t("liveGame.unavailable")}
+										{player.party && <span style={{ color: partyColor(player.party) }}> · {partyLabel}</span>}
+									</span>
+								</p>
+							</div>
+						</div>
+						<div className="hidden @min-[63rem]:flex items-center min-w-0">
+							{player.party && <span className="text-[10px] font-medium truncate" style={{ color: partyColor(player.party) }}>{player.party}</span>}
+						</div>
+						<RankValue tier={player.currentTier} assets={assets} />
+						<RrValue tier={player.currentTier} rr={player.currentRR} stats={stats} />
+						<div className="hidden @min-[51rem]:block"><RankValue tier={player.peakTier} act={peakAct ?? undefined} assets={assets} /></div>
+						<StatValue state={stats} field="kd" />
+						<StatValue state={stats} field="winRate" />
+						<div className="hidden @min-[51rem]:block"><StatValue state={stats} field="acs" /></div>
+						<div className="hidden @min-[51rem]:block"><StatValue state={stats} field="dpr" /></div>
+						<div className="hidden @min-[63rem]:flex items-center gap-1">
+							{player.loadout ? (["vandal", "phantom", "knife"] as const).map((slot) => {
+								const weapon = player.loadout![slot];
+								const key = weaponSkinKey(weapon);
+								const skin = assets.skins.get(key ?? "");
+								return (
+									<SkinImage
+										key={`${slot}:${key ?? ""}`}
+										title={skin ? [localize(skin.name), localize(skin.variant)].filter(Boolean).join(" · ") : undefined}
+										src={skin?.icon}
+										fallback={assets.weapons.get(LOADOUT_WEAPONS[slot])?.icon}
+										alt=""
+										className="w-7 h-5 object-contain"
+										mark={<span aria-label={t("liveGame.unavailable")} className="w-5 h-1 rounded bg-white/10" />}
+									/>
+								);
+							}) : <span aria-label={t("liveGame.unavailable")} className="text-gray-700">—</span>}
+						</div>
+						<FaChevronDown className={`justify-self-end text-gray-500 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
+					</button>
+				</ContextMenuTrigger>
+				<ContextMenuContent>
+					<ContextMenuLabel>{riotId || player.puuid}</ContextMenuLabel>
+					{riotId && (
+						<ContextMenuItem onSelect={() => copyValue(riotId, t("matches.riotIdCopied", { riotId }), "live-game:copy-riot-id")}>
+							<LuCopy aria-hidden="true" />
+							{t("matches.copyRiotId")}
+						</ContextMenuItem>
+					)}
+					<ContextMenuItem onSelect={() => copyValue(player.puuid, t("matches.puuidCopied"), "live-game:copy-puuid")}>
+						<LuFingerprint aria-hidden="true" />
+						{t("matches.copyPuuid")}
+					</ContextMenuItem>
+				</ContextMenuContent>
+			</ContextMenu>
 			{expanded && (
 				<div id={detailsId} className="grid grid-cols-1 lg:grid-cols-[1fr_1.5fr] gap-2.5 border-t border-(--line) bg-(--background)/50 px-3 pt-2.5 pb-3">
 					<div className="rounded-[10px] border border-(--line) bg-(--surface) p-2.5">

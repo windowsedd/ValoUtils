@@ -92,6 +92,8 @@ export type ChatResponse =
       ownerPuuid?: string;
       savedMatches?: SavedChatMatch[];
       savedHistoryError?: string | null;
+      /** Riot Client signed out; rooms and lines come from the game's relay session. */
+      relayOnly?: boolean;
     }
   | { success: false; code: "loginRequired" }
   | { success: false; error: string };

@@ -118,6 +118,9 @@ fn classify_local_http(status: u16, text: &str) -> RiotError {
     let message = payload.get("message").and_then(Value::as_str).unwrap_or("");
     match status {
         401 | 403 => RiotError::LoginRequired,
+        // The Riot Client answers this while it has no RSO authorization: at
+        // startup before sign-in, or after its session ended under a running game.
+        400 if message.starts_with("Entitlements token is not ready") => RiotError::LoginRequired,
         404 if code == "RESOURCE_NOT_FOUND" => RiotError::RiotClientNotRunning,
         503 if message.starts_with("not connected to chat") => RiotError::LoginRequired,
         404 if code == "RPC_ERROR" && message == "not_found" => RiotError::ConversationNotFound,
@@ -544,6 +547,14 @@ mod tests {
         assert!(is_login_required_error(&classify_local_http(
             503,
             r#"{"message":"not connected to chat, service unavailable"}"#
+        )));
+        assert!(is_login_required_error(&classify_local_http(
+            400,
+            r#"{"errorCode":"RPC_ERROR","message":"Entitlements token is not ready yet"}"#
+        )));
+        assert!(!is_login_required_error(&classify_local_http(
+            400,
+            r#"{"errorCode":"RPC_ERROR","message":"bad request"}"#
         )));
         assert!(!is_login_required_error(&classify_local_http(
             503,

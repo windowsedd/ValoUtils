@@ -18,6 +18,7 @@ import {
 import { ChatFriendsPanel } from "./chat/chat-friends-panel";
 import {
 	chatRoomMembers,
+	chatSenderSide,
 	chatRosterIdentities,
 	chatSenderIdentity,
 	formatFriendStatus,
@@ -291,7 +292,10 @@ const Chat = () => {
 		const identity = chatSenderIdentity(message, viewingSaved ? savedRoster : roster);
 		const agent = identity.agentId ? agents.get(identity.agentId) : undefined;
 		const agentName = localize(agent?.name);
+		// Only All chat mixes both teams; saved matches have no live roster.
+		const side = viewChannel === "all" && !viewingSaved ? chatSenderSide(message, livePlayers) : null;
 		return {
+			side: side ? { kind: side, label: t(side === "ally" ? "chat.ally" : "chat.enemy") } : null,
 			name: identity.name || agentName || t("chat.unknownPlayer"),
 			agentLabel: !identity.onRoster ? "" : agentName || t("chat.noAgent"),
 			agentIcon: agent?.icon ?? null,
@@ -611,6 +615,8 @@ const Chat = () => {
 						membersEmpty: gameClosed && !controller.selectedCid ? t("chat.roomMembersGameClosed") : t("chat.roomMembersEmpty"),
 						allies: t("chat.allies"),
 						enemies: t("chat.enemies"),
+						ally: t("chat.ally"),
+						enemy: t("chat.enemy"),
 						you: t("chat.you"),
 						noAgent: t("chat.noAgent"),
 						commands: t("chat.commands"),
@@ -625,6 +631,12 @@ const Chat = () => {
 				{pageError && !controller.loginRequired && !historyOpen && (
 					<div role="alert" className="shrink-0 border-b border-(--signal-neg)/25 bg-(--signal-neg)/8 px-3 py-2 text-[11px] text-(--signal-neg)">
 						{pageError}
+					</div>
+				)}
+
+				{controller.summary.relayOnly && !controller.loginRequired && !historyOpen && (
+					<div role="status" className="shrink-0 border-b border-(--border) px-3 py-2 text-[11px] text-(--text-muted)">
+						{t("chat.relayOnly")}
 					</div>
 				)}
 

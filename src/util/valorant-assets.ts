@@ -45,7 +45,17 @@ export type AgentAsset = {
   gradient?: string[];
   role?: { name: Localized; icon: string | null } | null;
 };
-export type SkinAsset = { name: Localized; icon: string };
+export type SkinAsset = {
+  name: Localized;
+  icon: string;
+  /** Equipped chroma's variant, e.g. "Variant 2 Black"; null for the base look. */
+  variant?: Localized | null;
+  /** The chroma's colour swatch, when it has one. */
+  swatch?: string | null;
+  /** Equipped upgrade level (1-based) and how many the skin has. */
+  level?: number;
+  levels?: number;
+};
 export type TierAsset = {
   name: Localized;
   icon: string | null;
@@ -287,6 +297,25 @@ const getSkinData = (skinId: string): Promise<any | null> => {
   return skinDataCache.get(key)!;
 };
 
+/** valorant-api's theme for every weapon's default ("Standard") skin. */
+const STANDARD_SKIN_THEME = "5a629df4-4765-0214-bd40-fbb96542941f";
+
+/** The "(Variant 2 Black)" part of a chroma name, per locale, without brackets. */
+export const chromaVariant = (name: Localized | null | undefined): Localized | null => {
+  const pick = (value: string) => {
+    const match = /[(（]([^()（）]+)[)）]\s*$/.exec(value.trim());
+    return match ? match[1].trim() : "";
+  };
+  if (!name) return null;
+  if (typeof name === "string") return pick(name) || null;
+  const out: Record<string, string> = {};
+  for (const [code, value] of Object.entries(name)) {
+    const variant = typeof value === "string" ? pick(value) : "";
+    if (variant) out[code] = variant;
+  }
+  return Object.keys(out).length ? out : null;
+};
+
 const variantKey = (w: NonNullable<WeaponSkin>) =>
   [w.skinId ?? "", w.chromaId ?? "", w.levelId ?? ""].join("|").toLowerCase();
 
@@ -316,7 +345,14 @@ export const getWeaponSkin = (weapon: WeaponSkin): Promise<SkinAsset | null> => 
         // art on their chromas/levels, so walk a wide fallback chain (`||`
         // also skips empty strings). Prefer the equipped variant's flat icon,
         // then its full render, then any art the skin exposes.
+        // Default skins' displayIcon (skin, level and chroma alike) is a
+        // placeholder "X" image; their default chroma's full render is the gun.
+        const standardRender =
+          skin.themeUuid?.toLowerCase() === STANDARD_SKIN_THEME
+            ? (chroma ?? skin.chromas?.[0])?.fullRender
+            : null;
         const icon =
+          standardRender ||
           chroma?.displayIcon ||
           level?.displayIcon ||
           skin.displayIcon ||
@@ -325,9 +361,16 @@ export const getWeaponSkin = (weapon: WeaponSkin): Promise<SkinAsset | null> => 
           skin.chromas?.[0]?.fullRender ||
           skin.levels?.[0]?.displayIcon ||
           null;
-        // Chroma display names are the most specific (e.g. "Champions Vandal (Variant 2)").
-        const name = chroma?.displayName ?? skin.displayName;
-        return { name, icon } as SkinAsset;
+        const levels: any[] = skin.levels ?? [];
+        const levelIndex = level ? levels.indexOf(level) : -1;
+        return {
+          name: skin.displayName,
+          icon,
+          variant: chroma ? chromaVariant(chroma.displayName) : null,
+          swatch: chroma?.swatch || null,
+          level: levelIndex >= 0 ? levelIndex + 1 : undefined,
+          levels: levels.length || undefined,
+        } as SkinAsset;
       }),
     );
   }

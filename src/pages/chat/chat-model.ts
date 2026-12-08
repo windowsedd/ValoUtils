@@ -764,6 +764,22 @@ export const chatRoomMembers = (
     );
 };
 
+/**
+ * Ally or enemy for a group-room sender, from the Live Game roster: your own
+ * team is the reference, whichever colour it plays. Null when unknown.
+ */
+export const chatSenderSide = (
+  message: ChatMessage,
+  players: ChatRoomPlayer[],
+): ChatRoomMember["side"] | null => {
+  const ownTeam = players.find((player) => player.isSelf)?.teamId;
+  if (!ownTeam) return null;
+  const root = idRoot(message.sender);
+  const player = players.find((item) => idRoot(item.puuid) === root);
+  if (!player?.teamId) return null;
+  return player.teamId === ownTeam ? "ally" : "enemy";
+};
+
 const dayKey = (message: ChatMessage) => {
   const time = messageTime(message);
   if (!time) return "";

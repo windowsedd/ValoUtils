@@ -154,6 +154,13 @@ Rust command conventions:
 | `alert:info` | *(event only)* | Push: show toast in frontend |
 
 Chat GUI exposes Friends, Party, Team and All channels. Game relay incoming group messages use the existing `chat:message` stream and buffered transcript in `chat_get`; outgoing bot commands are excluded. GUI group replies use a single native relay connection with server-confirmed membership and wait up to 10 seconds for the matching server echo or rejection. Independent XMPP writes cannot report GUI send success. Routes are removed on leave, kick, disconnect or relay reset; pregame and coregame rooms remain distinct. Room aliases and optimistic echoes are reconciled; relay shutdown clears captured chat session state. After a match ends, `chat_get` keeps that match's Team/All rooms and up to 200 lines (marked `ended`, composer read-only) until the next match, an account change, or `chat_disconnect`.
+If the Riot Client signs out while VALORANT keeps chatting through the relay
+(entitlements 400 "not ready" / chat 503), `chat_get` answers from the relay
+instead: Party, Team (agent select while PREGAME) and All from the rooms the
+game joined, gated by the game's `sessionLoopState`, with the relay transcript,
+`relayOnly: true` and no friends; Chat shows a notice. All chat tags each sender
+and member Ally (blue) or Enemy (red) relative to your own team
+(`chatSenderSide`, Live Game roster).
 
 ## Data Flow
 
@@ -695,6 +702,10 @@ keyed by route) lays the player's `FriendProfile` page over the current page wit
 Back arrow (also Esc); the page underneath stays mounted, profiles opened from inside
 one stack, and switching pages closes them. There is no profile popup any more.
 Scoreboards cached before `duels` existed say to reopen the match.
+Live Game roster rows have the same right-click menu: Copy Riot ID (left out for
+hidden names) and Copy PUUID. Skin cards show the equipped chroma's variant
+(`chromaVariant`, with swatch) and upgrade level; default (Standard theme) skins
+use the default chroma's `fullRender`, as valorant-api's icon is a placeholder.
 
 ### Add a new profile action button
 
