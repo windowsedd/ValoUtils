@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { FaArrowRotateRight, FaChevronDown } from "react-icons/fa6";
 import { LuCopy, LuCrosshair, LuFingerprint } from "react-icons/lu";
 import { invoke } from "@tauri-apps/api/core";
-import { gooeyToast as toast } from "goey-toast";
+import { toast } from "@/util/toast";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { reportIpcError } from "@/util/ipc";
 import { useTranslation } from "react-i18next";
