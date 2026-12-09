@@ -107,10 +107,20 @@ jobs:
             exit 1
           }
 
-      # releaseDraft keeps the release invisible until published by hand, and the
-      # updater endpoint (releases/latest/download/latest.json) 404s for as long
-      # as it stays a draft. Say so in the log so the release is not left half-cut.
-      - name: Publishing reminder
+      # tauri-action uploads into a draft, so the release only goes public once
+      # the step above has seen latest.json and the .sig: publishing first would
+      # let the updater fetch a release that is still missing them. Publishing
+      # makes it the latest release, which is what the updater endpoint
+      # (releases/latest/download/latest.json) serves.
+      - name: Publish release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Write-Host "::notice::Draft release ${{ github.ref_name }} is ready at ${{ steps.publish.outputs.releaseHtmlUrl }} — publish it in the GitHub UI, or the auto-updater stays broken."
+          $releaseId = '${{ steps.publish.outputs.releaseId }}'
+          gh api --method PATCH "repos/${{ github.repository }}/releases/$releaseId" -F draft=false -f make_latest=true --jq '.html_url'
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::Could not publish release ${{ github.ref_name }}. It is still a draft: publish it in the GitHub UI."
+            exit 1
+          }
+          Write-Host "::notice::Published ${{ github.ref_name }}; auto-updating installs pick it up within an hour."
