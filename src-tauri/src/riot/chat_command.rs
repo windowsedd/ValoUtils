@@ -488,7 +488,8 @@ const BUILTIN_NAMES: [&str; 14] = [
 
 /// A bot whisper (or the in-app bot chat) as a command line: there the prefix is
 /// optional, so "who" or "tran 3" runs as "/who" or "/tran 3". Lines with a
-/// prefix, and lines that don't start with a built-in name, are unchanged.
+/// prefix, and lines that don't start with a built-in name, are unchanged,
+/// except an answer ("2", "en") to a pending `/rage` "Which one?".
 /// Room chat never goes through this, so plain words there stay chat.
 pub fn dm_command_line(body: &str) -> String {
     let trimmed = body.trim();
@@ -498,6 +499,9 @@ pub fn dm_command_line(body: &str) -> String {
     let first = trimmed.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
     if BUILTIN_NAMES.contains(&first.as_str()) {
         format!("/{trimmed}")
+    } else if let Some(answer) = crate::commands::rage::answer_line(trimmed) {
+        // "2" or "en" answering the bot's "Which one?" from /rage.
+        answer
     } else {
         trimmed.to_string()
     }
@@ -551,7 +555,7 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
         "/rage <name or agent>   /rage off <name>   /rage",
         "Posts your calm reply once to someone raging, then answers them",
         "up to 2 more times (60 s apart) and tells you when they rage again.",
-        "Same agent on both teams? /rage en clove (enemy), /rage al clove (ally)",
+        "Two Cloves? I ask which one: reply 2 or en. Or say it: /rage en clove",
     ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",

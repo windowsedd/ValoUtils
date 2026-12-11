@@ -578,7 +578,13 @@ pub(crate) async fn run_composer_command(
         }
         // Private by default: the answer is shown only under the composer.
         ComposerCommand::Ai(line) | ComposerCommand::Ask(line) => ai_command_reply(&line).await,
-        ComposerCommand::Quick(quick) => Ok(super::quick_stats::reply_lines(quick, Some(&app)).await.join("\n")),
+        ComposerCommand::Quick(quick) => {
+            let lines = super::quick_stats::reply_lines(quick, Some(&app)).await;
+            // In the Chat box a bare answer to /rage's "Which one?" would be
+            // posted to the room; the Bot page takes it like a whisper.
+            let lines = if in_bot_chat { lines } else { super::rage::composer_lines(lines) };
+            Ok(lines.join("\n"))
+        }
         ComposerCommand::Help(topic) => Ok(chat_command::help_lines(topic.as_deref()).join("\n")),
         ComposerCommand::Unknown => return Err(format!("Unknown command '{}'.", input.trim())),
     };
