@@ -551,6 +551,7 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
         "/rage <name or agent>   /rage off <name>   /rage",
         "Posts your calm reply once to someone raging, then answers them",
         "up to 2 more times (60 s apart) and tells you when they rage again.",
+        "Same agent on both teams? /rage en clove (enemy), /rage al clove (ally)",
     ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",

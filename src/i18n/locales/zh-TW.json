@@ -1300,7 +1300,7 @@
 		"referenceGroupMatch": "對戰資訊",
 		"referenceGroupParty": "隊伍與角色選擇",
 		"rageTitle": "應對暴躁玩家",
-		"rageSyntax": "/rage <名稱或特務>",
+		"rageSyntax": "/rage [al|en] <名稱或特務>",
 		"rageDesc": "告訴我誰在暴躁。我會發送一次你的冷靜回覆（隊友在隊伍聊天、敵人在全體聊天），對方繼續時最多再回 2 次（間隔 60 秒），並每次私訊通知你。/rage 列出已標記的人；/rage off <名稱> 停止。對戰結束即清除。",
 		"rageExample": "/rage reyna",
 		"rageReplyLabel": "你的冷靜回覆",

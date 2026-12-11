@@ -1300,7 +1300,7 @@
     "referenceGroupMatch": "매치 정보",
     "referenceGroupParty": "파티 및 요원 선택",
     "rageTitle": "분노 대응",
-    "rageSyntax": "/rage <이름 또는 요원>",
+    "rageSyntax": "/rage [al|en] <이름 또는 요원>",
     "rageDesc": "화내는 플레이어를 알려 주세요. 차분한 답장을 한 번 보내고(아군은 팀 채팅, 적은 전체 채팅) 계속하면 최대 2번 더(60초 간격) 답하며 그때마다 귓속말로 알려 드립니다. /rage는 지정된 목록, /rage off <이름>은 중지. 매치가 끝나면 해제됩니다.",
     "rageExample": "/rage reyna",
     "rageReplyLabel": "차분한 답장",

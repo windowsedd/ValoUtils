@@ -1316,7 +1316,7 @@
     "referenceGroupMatch": "Match info",
     "referenceGroupParty": "Party and agent select",
     "rageTitle": "Rage replies",
-    "rageSyntax": "/rage <name or agent>",
+    "rageSyntax": "/rage [al|en] <name or agent>",
     "rageDesc": "Tell me who is raging. I post your calm reply once (Team chat for a teammate, All chat for an enemy), answer them up to 2 more times when they keep going (60 s apart), and whisper you each time. /rage lists who's marked; /rage off <name> stops. Marks end with the match.",
     "rageExample": "/rage reyna",
     "rageReplyLabel": "Your calm reply",

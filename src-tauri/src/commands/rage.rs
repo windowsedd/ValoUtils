@@ -46,13 +46,20 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// "frag#666 (Reyna)", or just the agent for a hidden name.
+    /// "ally" or "enemy", as the app's Ally/Enemy chat tags say.
+    pub fn side(&self) -> &'static str {
+        if self.ally { "ally" } else { "enemy" }
+    }
+
+    /// "frag#666 (Reyna, enemy)", or "enemy Reyna" for a hidden name, so two
+    /// players on the same agent (one per team) can be told apart.
     pub fn label(&self) -> String {
+        let side = self.side();
         match (self.name.is_empty(), self.agent.is_empty()) {
-            (false, false) => format!("{} ({})", self.name, self.agent),
-            (false, true) => self.name.clone(),
-            (true, false) => self.agent.clone(),
-            (true, true) => "a hidden player".into(),
+            (false, false) => format!("{} ({}, {side})", self.name, self.agent),
+            (false, true) => format!("{} ({side})", self.name),
+            (true, false) => format!("{side} {}", self.agent),
+            (true, true) => format!("a hidden {side}"),
         }
     }
 }
@@ -76,14 +83,46 @@ fn state() -> &'static Mutex<RageState> {
     STATE.get_or_init(Mutex::default)
 }
 
+/// Words that pick a team: `true` for your team, `false` for the enemy.
+/// `al` and `en` are the short forms.
+fn side_word(word: &str) -> Option<bool> {
+    match word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str() {
+        "al" | "ally" | "allies" | "allied" | "team" | "teammate" | "mate" | "friendly" | "our" | "my" => Some(true),
+        "en" | "enemy" | "enemies" | "opponent" | "opp" | "opps" | "their" | "them" => Some(false),
+        _ => None,
+    }
+}
+
+/// Splits an "ally"/"enemy" (or "al"/"en") word off either end of a query
+/// ("en clove", "clove enemy", or "enemy Clove" copied from a reply). A query that is only
+/// that word stays a name.
+fn split_side(query: &str) -> (Option<bool>, String) {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    if words.len() > 1 {
+        if let Some(side) = words.first().and_then(|word| side_word(word)) {
+            return (Some(side), words[1..].join(" "));
+        }
+        if let Some(side) = words.last().and_then(|word| side_word(word)) {
+            return (Some(side), words[..words.len() - 1].join(" "));
+        }
+    }
+    (None, query.to_string())
+}
+
 /// Finds the one player `query` names: a Riot ID, the start of a name, or an
-/// agent. You are never a match. Several matches ask which one.
+/// agent, optionally with "ally"/"enemy" ("/rage enemy clove") since each team
+/// may play the same agent. You are never a match. Several matches ask which
+/// one, one line per player, plus how to pick a team when they differ.
 pub fn find_target<'a>(candidates: &'a [Candidate], query: &str) -> Result<&'a Candidate, String> {
-    let query = query.trim().trim_start_matches('@').to_lowercase();
+    let (side, query) = split_side(query.trim());
+    let query = query.trim().trim_start_matches('@').trim_end_matches(',').trim().to_lowercase();
     if query.is_empty() {
         return Err("Name a player or agent: /rage reyna".into());
     }
-    let others: Vec<&Candidate> = candidates.iter().filter(|candidate| !candidate.is_self).collect();
+    let others: Vec<&Candidate> = candidates
+        .iter()
+        .filter(|candidate| !candidate.is_self && side.is_none_or(|ally| candidate.ally == ally))
+        .collect();
     let exact: Vec<&Candidate> = others
         .iter()
         .copied()
@@ -106,11 +145,22 @@ pub fn find_target<'a>(candidates: &'a [Candidate], query: &str) -> Result<&'a C
     };
     match found.as_slice() {
         [one] => Ok(one),
-        [] => Err(format!("No one called '{query}' here. Try /who.")),
-        many => Err(format!(
-            "Which one? {}",
-            many.iter().map(|candidate| candidate.label()).collect::<Vec<_>>().join(", ")
-        )),
+        [] => Err(match side {
+            Some(true) => format!("No ally called '{query}' here. Try /who."),
+            Some(false) => format!("No enemy called '{query}' here. Try /who."),
+            None => format!("No one called '{query}' here. Try /who."),
+        }),
+        many => {
+            let mut lines = vec![format!(
+                "Which one? {}",
+                many.iter().map(|candidate| candidate.label()).collect::<Vec<_>>().join(", ")
+            )];
+            let both_sides = many.iter().any(|candidate| candidate.ally) && many.iter().any(|candidate| !candidate.ally);
+            if both_sides {
+                lines.push(format!("Pick a team: /rage al {query} or /rage en {query}"));
+            }
+            Err(lines.join("\n"))
+        }
     }
 }
 
@@ -260,7 +310,7 @@ pub(crate) async fn command(app: &AppHandle, rest: &str) -> Vec<String> {
                     guard.marked.remove(&puuid);
                     vec![format!("Stopped answering {label}.")]
                 }
-                Err(error) => vec![error],
+                Err(error) => error.lines().map(String::from).collect(),
             };
         }
     }
@@ -268,7 +318,7 @@ pub(crate) async fn command(app: &AppHandle, rest: &str) -> Vec<String> {
     let all = snapshot.as_ref().map(|snapshot| candidates(snapshot, &agents)).unwrap_or_default();
     let candidate = match find_target(&all, rest) {
         Ok(candidate) => candidate.clone(),
-        Err(error) => return vec![error],
+        Err(error) => return error.lines().map(String::from).collect(),
     };
     // A teammate is answered in Team chat; an enemy in All chat, which agent
     // select doesn't have.
@@ -385,6 +435,24 @@ mod tests {
         // You are never a target, even by your own agent.
         assert!(find_target(&lobby, "jett").is_err());
         assert!(find_target(&lobby, " ").is_err());
+    }
+
+    #[test]
+    fn rage_tells_the_same_agent_on_each_team_apart() {
+        let lobby = vec![player("calm#1", "Clove", true), player("loud#2", "Clove", false), player("", "Sova", false)];
+        let error = find_target(&lobby, "clove").err().unwrap_or_default();
+        let lines: Vec<&str> = error.lines().collect();
+        assert_eq!(lines, ["Which one? calm#1 (Clove, ally), loud#2 (Clove, enemy)", "Pick a team: /rage al clove or /rage en clove"]);
+        for query in ["enemy clove", "en clove", "clove en", "Clove (enemy)", "their Clove"] {
+            assert_eq!(find_target(&lobby, query).map(|c| c.name.as_str()), Ok("loud#2"), "{query}");
+        }
+        for query in ["ally clove", "al clove", "clove al", "team clove"] {
+            assert_eq!(find_target(&lobby, query).map(|c| c.name.as_str()), Ok("calm#1"), "{query}");
+        }
+        assert_eq!(find_target(&lobby, "al sova"), Err("No ally called 'sova' here. Try /who.".into()));
+        assert_eq!(lobby[2].label(), "enemy Sova");
+        // A lone side word is still a name.
+        assert!(find_target(&lobby, "en").is_err_and(|error| error.starts_with("No one called 'en'")));
     }
 
     #[test]
