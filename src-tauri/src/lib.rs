@@ -322,6 +322,7 @@ pub fn run() {
             commands::profiles::settings_profile_share,
             commands::profiles::share_get_data,
             commands::career::career_get,
+            commands::match_result::live_match_result,
             commands::career::career_cached,
             commands::career::career_account_status,
             commands::battlepass::battlepass_get,

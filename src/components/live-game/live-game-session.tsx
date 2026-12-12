@@ -11,6 +11,7 @@ import {
   LIVE_PAUSED_HEARTBEAT_MS,
   nextLivePollDelay,
 } from "@/components/live-game/live-game-events";
+import { endedMatchFrom, startsAnotherMatch, type EndedMatch } from "@/components/live-game/last-match-result";
 import type { LiveGameResponse, RecentStatsEvent, RecentStatsState } from "@/types/live-game";
 import {
   createContext,
@@ -36,6 +37,9 @@ export type LiveGameSession = {
   loginRequired: boolean;
   loading: boolean;
   refreshing: boolean;
+  /** The match that just ended, until another starts or it is dismissed. */
+  endedMatch: EndedMatch | null;
+  dismissEndedMatch: () => void;
   requestSnapshot: () => void;
   refreshSnapshot: () => void;
 };
@@ -50,6 +54,7 @@ const useLiveGameSessionState = (): LiveGameSession => {
   const [loginRequired, setLoginRequired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [endedMatch, setEndedMatch] = useState<EndedMatch | null>(null);
   const mounted = useRef(false);
   const rosterKeyRef = useRef<string | null>(null);
   const requestedStatsKeyRef = useRef<string | null>(null);
@@ -157,6 +162,15 @@ const useLiveGameSessionState = (): LiveGameSession => {
             ? t("liveGame.failedToLoad")
             : null,
       );
+      // Core game giving way to a lobby or the menus: that match is over.
+      const ended = endedMatchFrom(snapshotRef.current, response);
+      setEndedMatch((current) =>
+        ended && ended.id !== current?.id
+          ? ended
+          : current && startsAnotherMatch(current, response)
+            ? null
+            : current,
+      );
       setSnapshot(response);
       snapshotRef.current = response;
       rosterKeyRef.current = response.state === "idle" ? null : response.rosterKey;
@@ -250,8 +264,13 @@ const useLiveGameSessionState = (): LiveGameSession => {
     const onPhase = (phase: string) => {
       if (phase === "coregame" || phase === "ended" || phase === "pregame") {
         const current = snapshotRef.current;
-        if (phase === "ended" && current?.state === "coregame")
+        if (phase === "ended" && current?.state === "coregame") {
           endedMatchIdRef.current = current.match?.id ?? null;
+          // The chat poller saw it end: show its result without waiting for
+          // the next snapshot to leave core game.
+          const ended = endedMatchFrom(current, { ...current, state: "party" });
+          if (ended) setEndedMatch((existing) => (existing?.id === ended.id ? existing : ended));
+        }
         pausedForMatchRef.current = false;
         window.clearTimeout(timer);
         poll();
@@ -328,6 +347,8 @@ const useLiveGameSessionState = (): LiveGameSession => {
     };
   }, [t, onSnapshot]);
 
+  const dismissEndedMatch = useCallback(() => setEndedMatch(null), []);
+
   return useMemo(
     () => ({
       snapshot,
@@ -336,10 +357,12 @@ const useLiveGameSessionState = (): LiveGameSession => {
       loginRequired,
       loading,
       refreshing,
+      endedMatch,
+      dismissEndedMatch,
       requestSnapshot,
       refreshSnapshot,
     }),
-    [snapshot, recent, error, loginRequired, loading, refreshing, requestSnapshot, refreshSnapshot],
+    [snapshot, recent, error, loginRequired, loading, refreshing, endedMatch, dismissEndedMatch, requestSnapshot, refreshSnapshot],
   );
 };
 

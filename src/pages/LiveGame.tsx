@@ -1,4 +1,5 @@
 import { LiveGameStatePanel } from "@/components/live-game/live-game-state-panel";
+import { LastMatchCard } from "@/components/live-game/last-match-card";
 import { LiveEventLog, alliedLockEvents } from "@/components/live-game/live-event-log";
 import { useLiveGameSession } from "@/components/live-game/live-game-session";
 import { LiveScoutTable } from "@/components/live-game/live-scout-table";
@@ -35,6 +36,8 @@ const LiveGame = () => {
 		loginRequired,
 		loading,
 		refreshing,
+		endedMatch,
+		dismissEndedMatch,
 		requestSnapshot,
 		refreshSnapshot,
 	} = useLiveGameSession();
@@ -59,6 +62,8 @@ const LiveGame = () => {
 	const tab: LiveTab = hasLocks ? storedTab : "players";
 	const [instantTab, setInstantTab] = useState(false);
 	const lockCount = hasLocks ? alliedLockEvents(activeSnapshot?.events ?? [], players).length : 0;
+	// The match that just ended, shown until the next one starts or it's dismissed.
+	const showLastMatch = Boolean(endedMatch) && !loginRequired;
 
 	return (
 		<div className="relative h-full min-h-0 flex flex-col animate-fade-in motion-reduce:animate-none">
@@ -79,6 +84,11 @@ const LiveGame = () => {
 				) : undefined}
 			/>
 
+			{showLastMatch && endedMatch && (
+				<div className="shrink-0 px-6 pt-4">
+					<LastMatchCard match={endedMatch} assets={assets} onDismiss={dismissEndedMatch} />
+				</div>
+			)}
 			{loading && (!snapshot || snapshot.state === "idle") && <LiveGameStatePanel kind="loading" />}
 			{!loading && loginRequired && (
 				<LiveGameStatePanel kind="login" onRetry={refreshSnapshot} />

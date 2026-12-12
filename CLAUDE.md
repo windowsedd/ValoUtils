@@ -140,6 +140,7 @@ Rust command conventions:
 | `encounters:get` | `encounters_get` | Everyone from your last 10 matches with how often they were with/against you (`args: [excludeMatchId?]`); see Played before & parties |
 | `chat:command` | `chat_command` | Runs a `.`- or `/`-prefixed command typed in the Chat composer; the raw line is never posted |
 | `live-game:fetch` / `live-game:dump` | `live_game_fetch/dump` | Live match state (polled ~5s) |
+| `live:match-result` | `live_match_result` | Result, final score and (Competitive) RR change of a match that just ended (`args: [matchId, competitive]`); see Last match result |
 | `chat:get/send/translate/friend-action/disconnect` | `chat_*` | Chat (REST + XMPP) |
 | `clipboard:get/set` | `clipboard_get/set` | Clipboard access |
 | `analytics:track` | `analytics_track` | Fire an Aptabase event |
@@ -766,6 +767,22 @@ The Events UI also filters incoming entries and their count against the current
 allied roster (including yourself), excluding enemies and unknown players even
 in older snapshots. In core game it uses your Red/Blue team rather than assuming
 a fixed side; entries without a confirmed allied player stay hidden.
+
+### Last match result
+
+When a live match ends (`live-game:phase` "ended", or a snapshot leaving core
+game), `useLiveGameSession` keeps it as `endedMatch` (`last-match-result.ts`:
+id, queue, map, last live score) until another match starts or it is dismissed.
+Live Game then shows `LastMatchCard` above the page: Victory/Defeat and the final
+score, and in Competitive the RR change with the new rank and RR, Promoted /
+Demoted, performance bonus, AFK penalty and derank protection. The card asks
+`live_match_result` (`commands/match_result.rs`) right away and every 15 s until
+Riot has posted it (RR in Competitive, the scoreboard otherwise), giving up 5
+minutes after the match ended ("Riot hasn't posted the RR yet"). The command reads
+your newest 5 competitive updates (`rr_update` by `MatchID`) and the match's
+scoreboard through the Matches cache (`mcp::scoreboard`, `own_team_result`); either
+is null until Riot has it. The page only polls while Live Game is open, and a card
+opened later asks once.
 
 ### MCP server for AI agents
 
