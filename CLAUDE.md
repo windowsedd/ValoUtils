@@ -332,6 +332,22 @@ stale: Riot ID, this act's rank and RR, level) and reads recent stats from your
 competitive history; `my_agent` falls back to your latest match's agent. With the
 game closed it skips the 15 s roster retry (`valorant_running_async`).
 
+### Match-end messages (auto gg)
+
+On match end custom commands (Bot page → Match events) are resolved at match
+start and sent on `LifecycleTransition::MatchEnded`. Riot closes the match's
+All chat right after the last round, but the game's presence only shows the
+final score as the client leaves the match (logs showed "All chat is not
+available right now"). So while such a message waits, `watch_match_point`
+(`riot_chat.rs`) reads `/core-game/v1/matches/{id}` every 2 s during a round that
+can end the match (`chat_lifecycle::next_round_can_decide`: 12–x, 13–12 in
+overtime, 4–x in Swiftplay; needs the relay's presence score) and ends the match
+(`LifecycleTracker::end_active`) as soon as `State` leaves `IN_PROGRESS`,
+`PostGameDetails` appears, or the match is gone on two reads in a row, but only
+after the watch has seen it in progress. Each change is logged (`Match point
+watch 12-9: State=…`), so the logs show whether Riot flips it in time. The
+presence fast path and poll misses still end the match otherwise.
+
 ### About page
 
 `src/pages/About.tsx`: one hero (logo, version, update status pill driven by the

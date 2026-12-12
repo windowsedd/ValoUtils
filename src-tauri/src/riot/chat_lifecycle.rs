@@ -47,15 +47,26 @@ fn round_target(queue_id: &str) -> Option<(u32, bool)> {
 /// A custom game reports an empty queue id and can be set to any round count,
 /// so it is deliberately not decided here.
 pub fn match_is_decided(presence: &PresenceMatchState) -> bool {
-    let (Some(ally), Some(enemy)) = (presence.ally_score, presence.enemy_score) else {
-        return false;
-    };
-    let Some(queue_id) = presence.queue_id.as_deref() else {
-        return false;
-    };
-    let Some((target, needs_two_clear)) = round_target(queue_id) else {
-        return false;
-    };
+    scored_rule(presence).is_some_and(|(ally, enemy, rule)| decided(ally, enemy, rule))
+}
+
+/// Whether the round being played can end the match: either side winning it
+/// would decide the score. Riot only shows the final score as the client
+/// leaves the match, after All chat has closed, so this is when an
+/// end-of-match message has to start watching.
+pub fn next_round_can_decide(presence: &PresenceMatchState) -> bool {
+    scored_rule(presence).is_some_and(|(ally, enemy, rule)| {
+        !decided(ally, enemy, rule) && (decided(ally + 1, enemy, rule) || decided(ally, enemy + 1, rule))
+    })
+}
+
+/// The score on screen and its mode's (target, needs two clear) rule.
+fn scored_rule(presence: &PresenceMatchState) -> Option<(u32, u32, (u32, bool))> {
+    let (ally, enemy) = (presence.ally_score?, presence.enemy_score?);
+    Some((ally, enemy, round_target(presence.queue_id.as_deref()?)?))
+}
+
+fn decided(ally: u32, enemy: u32, (target, needs_two_clear): (u32, bool)) -> bool {
     let leader = ally.max(enemy);
     let trailer = ally.min(enemy);
     leader >= target && (!needs_two_clear || leader - trailer >= 2)
@@ -165,15 +176,26 @@ impl LifecycleTracker {
         &mut self,
         presence: &PresenceMatchState,
     ) -> Option<LifecycleTransition> {
-        let active = self.active_match_id.as_ref()?;
+        self.active_match_id.as_ref()?;
         if !match_is_decided(presence)
             && !says_out_of_match(presence.session_loop_state.as_deref())
         {
             return None;
         }
-        let match_id = active.clone();
+        self.end_active()
+    }
+
+    /// The match being played, if any.
+    pub fn active_match_id(&self) -> Option<&str> {
+        self.active_match_id.as_deref()
+    }
+
+    /// Ends the active match now, on a signal the poll can't see (the
+    /// match-point watch). Recorded like the presence fast path, so later polls
+    /// neither end it again nor read its id as a new match.
+    pub fn end_active(&mut self) -> Option<LifecycleTransition> {
+        let match_id = self.active_match_id.take()?;
         self.completed_match_id = Some(match_id.clone());
-        self.active_match_id = None;
         self.connected_match_misses = 0;
         Some(LifecycleTransition::MatchEnded { match_id })
     }
@@ -620,5 +642,45 @@ mod tests {
         assert!(tracker
             .observe(connected(None, Some("same-all@ares-coregame.ap1.pvp.net")))
             .is_empty());
+    }
+
+    fn scored(queue: &str, ally: u32, enemy: u32) -> PresenceMatchState {
+        PresenceMatchState {
+            queue_id: Some(queue.into()),
+            ally_score: Some(ally),
+            enemy_score: Some(enemy),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn match_point_rounds_are_the_ones_that_can_end_the_match() {
+        assert!(next_round_can_decide(&scored("competitive", 12, 7)));
+        assert!(next_round_can_decide(&scored("competitive", 4, 12)));
+        assert!(!next_round_can_decide(&scored("competitive", 11, 11)));
+        // 12-12 goes to overtime: one round can't make it two clear.
+        assert!(!next_round_can_decide(&scored("competitive", 12, 12)));
+        assert!(next_round_can_decide(&scored("competitive", 13, 12)));
+        assert!(!next_round_can_decide(&scored("competitive", 13, 13)));
+        // Already decided: nothing left to watch.
+        assert!(!next_round_can_decide(&scored("competitive", 13, 9)));
+        assert!(next_round_can_decide(&scored("swiftplay", 4, 2)));
+        assert!(!next_round_can_decide(&scored("swiftplay", 3, 3)));
+        assert!(!next_round_can_decide(&scored("deathmatch", 29, 1)));
+        assert!(!next_round_can_decide(&PresenceMatchState::default()));
+    }
+
+    #[test]
+    fn ending_the_active_match_early_happens_once() {
+        let mut tracker = LifecycleTracker::default();
+        tracker.observe(connected(None, Some("match-mp")));
+        assert_eq!(tracker.active_match_id(), Some("match-mp"));
+        assert_eq!(
+            tracker.end_active(),
+            Some(LifecycleTransition::MatchEnded { match_id: "match-mp".into() })
+        );
+        assert_eq!(tracker.end_active(), None);
+        // Core-game still serving the id is not a new match.
+        assert!(tracker.observe(connected(None, Some("match-mp"))).is_empty());
     }
 }

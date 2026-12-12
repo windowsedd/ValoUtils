@@ -1596,6 +1596,95 @@ struct PollMemory {
     lifecycle: LifecycleTracker,
     live_phase: LifecycleTracker,
     prepared_match_ends: Vec<PreparedMatchEnd>,
+    match_point: MatchPointWatch,
+}
+
+/// How often a match-point round's core-game match is read.
+const MATCH_POINT_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The match-point watch: what core-game last said about the match, logged
+/// when it changes, and when it was last read.
+#[derive(Default)]
+struct MatchPointWatch {
+    checked_at: Option<std::time::Instant>,
+    seen: Option<String>,
+    /// Reads in a row that found no match, so one stray 404 can't end it.
+    gone: u8,
+    /// Core-game said "in progress" during this watch. Only a change from that
+    /// ends the match, so a field Riot fills for the whole match can't send
+    /// "gg" as a match-point round starts.
+    saw_in_progress: bool,
+}
+
+/// What a core-game match document says about the match being over:
+/// (summary for the log, finished). `None` is a match core-game no longer has.
+fn match_doc_finished(doc: Option<&Value>) -> (String, bool) {
+    let Some(doc) = doc else {
+        return ("match gone".into(), false);
+    };
+    let state = doc.get("State").and_then(Value::as_str).unwrap_or_default().trim();
+    let post_game = doc.get("PostGameDetails").is_some_and(|details| !details.is_null());
+    let finished = post_game || (!state.is_empty() && !state.eq_ignore_ascii_case("IN_PROGRESS"));
+    (format!("State={state} postGame={}", if post_game { "yes" } else { "no" }), finished)
+}
+
+/// During a round that can end the match, reads the core-game match every
+/// [`MATCH_POINT_CHECK`] and ends the match the moment it says so, so an
+/// end-of-match message lands while All chat is still open: the game only
+/// shows the final score as it leaves the match. Runs only when an
+/// end-of-match message is waiting.
+async fn watch_match_point(app: &AppHandle, memory: &mut PollMemory) -> Option<LifecycleTransition> {
+    let match_id = memory.lifecycle.active_match_id()?.to_owned();
+    let presence = crate::presence_proxy::presence_match_state();
+    let waiting = memory.prepared_match_ends.iter().any(|prepared| prepared.match_id == match_id);
+    if !waiting || !crate::riot::chat_lifecycle::next_round_can_decide(&presence) {
+        memory.match_point = MatchPointWatch::default();
+        return None;
+    }
+    let now = std::time::Instant::now();
+    if memory.match_point.checked_at.is_some_and(|at| now.duration_since(at) < MATCH_POINT_CHECK) {
+        return None;
+    }
+    memory.match_point.checked_at = Some(now);
+    let riot = app.try_state::<crate::riot::client::RiotState>()?;
+    let read = crate::riot::api::with_api(&riot, |api| {
+        let match_id = match_id.clone();
+        async move {
+            match api.coregame_get_match(&match_id).await {
+                Ok(doc) => Ok(Some(doc)),
+                Err(error) if is_not_in_game_error(&error) => Ok(None),
+                Err(error) => Err(error),
+            }
+        }
+    })
+    .await;
+    let doc = match read {
+        Ok(doc) => doc,
+        Err(error) => {
+            log::debug!("Match point watch: core-game read failed: {error}");
+            return None;
+        }
+    };
+    let (seen, says_finished) = match_doc_finished(doc.as_ref());
+    memory.match_point.gone = if doc.is_none() { memory.match_point.gone.saturating_add(1) } else { 0 };
+    if doc.is_some() && !says_finished {
+        memory.match_point.saw_in_progress = true;
+    }
+    let finished = memory.match_point.saw_in_progress && (says_finished || memory.match_point.gone >= 2);
+    if memory.match_point.seen.as_deref() != Some(seen.as_str()) {
+        log::info!(
+            "Match point watch {}-{}: {seen}",
+            presence.ally_score.unwrap_or_default(),
+            presence.enemy_score.unwrap_or_default()
+        );
+        memory.match_point.seen = Some(seen);
+    }
+    if !finished {
+        return None;
+    }
+    log::info!("Match point watch: core-game says the match is over; sending end-of-match messages");
+    memory.match_point = MatchPointWatch::default();
+    memory.lifecycle.end_active()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1767,6 +1856,9 @@ async fn poll_once(
         let observation = observe_lifecycle_phase(app).await?;
         let transitions = memory.lifecycle.observe(observation);
         process_lifecycle_transitions(app, memory, transitions).await;
+        if let Some(transition) = watch_match_point(app, memory).await {
+            process_lifecycle_transitions(app, memory, vec![transition]).await;
+        }
     }
 
     Ok(())
@@ -2058,7 +2150,11 @@ async fn process_lifecycle_transitions(
                 }
             }
             LifecycleTransition::MatchEnded { match_id } => {
-                for prepared in take_prepared_match_ends(memory, &match_id) {
+                let prepared = take_prepared_match_ends(memory, &match_id);
+                if !prepared.is_empty() {
+                    log::info!("Match ended: sending {} end-of-match message(s)", prepared.len());
+                }
+                for prepared in prepared {
                     deliver_lifecycle_message(
                         app,
                         "onMatchEnd",
@@ -3107,5 +3203,17 @@ mod tests {
             }),
             "All chat is not available right now."
         );
+    }
+
+    #[test]
+    fn core_game_says_the_match_is_over_when_it_leaves_in_progress() {
+        let live = json!({ "State": "IN_PROGRESS", "PostGameDetails": null });
+        assert_eq!(match_doc_finished(Some(&live)), ("State=IN_PROGRESS postGame=no".into(), false));
+        assert!(match_doc_finished(Some(&json!({ "State": "CLOSED" }))).1);
+        assert!(match_doc_finished(Some(&json!({ "State": "IN_PROGRESS", "PostGameDetails": { "Start": 1 } }))).1);
+        // Unknown shape: not a reason to end the match.
+        assert!(!match_doc_finished(Some(&json!({}))).1);
+        // One missing read isn't enough on its own (the caller needs two).
+        assert!(!match_doc_finished(None).1);
     }
 }
