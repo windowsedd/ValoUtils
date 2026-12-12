@@ -481,9 +481,9 @@ pub fn is_builtin_command(body: &str) -> bool {
 }
 
 /// Built-in command names, so a whisper to the bot can leave out the prefix.
-const BUILTIN_NAMES: [&str; 14] = [
+const BUILTIN_NAMES: [&str; 15] = [
     "send", "tran", "translate", "dodge", "ascii", "ai", "ask", "party", "code", "who", "rr",
-    "last", "met", "help",
+    "last", "met", "help", "bs",
 ];
 
 /// A bot whisper (or the in-app bot chat) as a command line: there the prefix is
@@ -557,6 +557,11 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
         "up to 2 more times (60 s apart) and tells you when they rage again.",
         "Two Cloves? I ask which one: reply 2 or en. Or say it: /rage en clove",
     ]),
+    (&["bs"], &[
+        "/bs [team|all|party]",
+        "Posts your call-out line (set on the Bot page). Typed in a room, it",
+        "posts there; otherwise to Team in a match, Party outside one.",
+    ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",
         "Sets how friends see you. $enable / $disable turn the masking on or off.",
@@ -570,8 +575,9 @@ const HELP_OVERVIEW: &[&str] = &[
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
     "Rage: /rage <name or agent> replies calmly to a raging player",
+    "Call out: /bs [team|all|party] posts your line",
     "Presence: $online $offline $mobile $status",
-    "In party/team/all chat: /tran /who /met /rr /last /rage /help and $ commands.",
+    "In party/team/all chat: /tran /who /met /rr /last /rage /bs /help and $.",
     "Details: /help <command>, e.g. /help tran",
 ];
 
@@ -602,11 +608,28 @@ pub enum QuickCommand {
     Met,
     /// `/rage <player>`, `/rage off <player>`, `/rage` (list): see `commands::rage`.
     Rage(String),
+    /// `/bs [party|team|all]`: posts your call-out line; see `commands::bs`.
+    Bs(String),
+}
+
+impl QuickCommand {
+    /// Typed in `room`: a `/bs` that names no room posts back into that room.
+    pub fn typed_in(self, room: Option<ChatChannel>) -> Self {
+        match (self, room) {
+            (QuickCommand::Bs(rest), Some(room)) if rest.trim().is_empty() => {
+                QuickCommand::Bs(room.as_str().to_string())
+            }
+            (command, _) => command,
+        }
+    }
 }
 
 pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
     if let Some(rest) = command_rest(input, "rage") {
         return Some(QuickCommand::Rage(rest.to_string()));
+    }
+    if let Some(rest) = command_rest(input, "bs") {
+        return Some(QuickCommand::Bs(rest.to_string()));
     }
     [
         ("who", QuickCommand::Who),
@@ -622,7 +645,7 @@ pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
 /// Bot DM sent when a command is typed in a group room instead of whispered.
 pub fn group_command_hint(body: &str) -> String {
     format!(
-        "Commands only run when you whisper them to me, not in party, pregame, team or all chat (/tran /who /rr /last /met do). Not sent: {}",
+        "Commands only run when you whisper them to me, not in party, pregame, team or all chat (/tran /who /rr /last /met /rage /bs do). Not sent: {}",
         body.trim()
     )
 }
@@ -1722,5 +1745,18 @@ mod tests {
         );
         assert!(parse_ask_command(".ask").is_err());
         assert!(is_skippable_history_line(".ai all gg") && is_skippable_history_line(".ask hi"));
+    }
+
+    #[test]
+    fn bs_posts_back_into_the_room_it_was_typed_in() {
+        assert_eq!(parse_quick_command("/bs"), Some(QuickCommand::Bs(String::new())));
+        assert_eq!(parse_quick_command(".bs all"), Some(QuickCommand::Bs("all".into())));
+        assert_eq!(dm_command_line("bs team"), "/bs team");
+        let typed = |line: &str, room| parse_quick_command(line).map(|command| command.typed_in(room));
+        assert_eq!(typed("/bs", Some(ChatChannel::All)), Some(QuickCommand::Bs("all".into())));
+        // A room it names wins; whispers have no room to fall back to.
+        assert_eq!(typed("/bs party", Some(ChatChannel::All)), Some(QuickCommand::Bs("party".into())));
+        assert_eq!(typed("/bs", None), Some(QuickCommand::Bs(String::new())));
+        assert_eq!(typed("/who", Some(ChatChannel::Team)), Some(QuickCommand::Who));
     }
 }

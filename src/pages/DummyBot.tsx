@@ -260,6 +260,8 @@ const DummyBot = () => {
 	/** Who writes the `/rage` reply: your fixed text, or the AI provider from a prompt. */
 	const [rageMode, setRageMode] = useState<"fixed" | "ai" | null>(null);
 	const [rageAiPrompt, setRageAiPrompt] = useState<string | null>(null);
+	/** `/bs` call-out line(s) (`bsReply`); null until config has loaded. */
+	const [bsReply, setBsReply] = useState<string | null>(null);
 	const aiConfigured = useAiConfigured();
 	const editorRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLInputElement>(null);
@@ -294,12 +296,14 @@ const DummyBot = () => {
 					rageReply?: unknown;
 					rageReplyMode?: unknown;
 					rageAiPrompt?: unknown;
+					bsReply?: unknown;
 				};
 				setCustomCommands(normalizeCustomBotCommands(config.botCustomCommands));
 				// Read once: later polls must not overwrite what is being typed.
 				setRageReply((current) => current ?? (typeof config.rageReply === "string" ? config.rageReply : ""));
 				setRageAiPrompt((current) => current ?? (typeof config.rageAiPrompt === "string" ? config.rageAiPrompt : ""));
 				setRageMode((current) => current ?? (config.rageReplyMode === "ai" ? "ai" : "fixed"));
+				setBsReply((current) => current ?? (typeof config.bsReply === "string" ? config.bsReply : ""));
 				setProvider(config.translatorProvider === "deepl" || config.translatorProvider === "ai" ? config.translatorProvider : "google");
 			} catch { /* ignore */ }
 		};
@@ -1164,6 +1168,26 @@ const DummyBot = () => {
 								<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.rageReplyHint")}</span>
 							</label>
 						</div>
+					</SectionCard>
+					{/* Your own call-out line, posted to chat with /bs. */}
+					<SectionCard title={t("dummyBot.bsTitle")}>
+						<ReferenceItem syntax={t("dummyBot.bsSyntax")} desc={t("dummyBot.bsDesc")} example={t("dummyBot.bsExample")} />
+						<label className="flex flex-col gap-1 px-3 pb-2.5 pt-1">
+							<span className="text-[11px] font-medium text-(--text-secondary)">{t("dummyBot.bsReplyLabel")}</span>
+							<input
+								data-bs-reply=""
+								value={bsReply ?? ""}
+								disabled={bsReply === null}
+								maxLength={500}
+								onChange={(event) => setBsReply(event.target.value)}
+								onBlur={() => {
+									invoke("config_set", { args: ["bsReply", (bsReply ?? "").trim()] }).catch(reportIpcError);
+								}}
+								placeholder={t("dummyBot.bsReplyPlaceholder")}
+								className={`${fieldClass} h-8`}
+							/>
+							<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.bsReplyHint")}</span>
+						</label>
 					</SectionCard>
 				</div>
 				<div className="flex min-w-0 flex-col gap-3.5">

@@ -598,6 +598,19 @@ Any AI failure falls back to the fixed reply. The Bot page conversation uses
 `ChatComposer` with `useChatCommandHints` (`chat/command-hints.ts`, shared with
 Chat), so "." or "/" suggests every command, `/rage` included.
 
+### Call-out command
+
+`/bs [team|all|party]` (`QuickCommand::Bs`, `commands/bs.rs`) posts your call-out
+line (`bsReply`, Bot page → Built-in commands → Call-out; default "that's bs";
+several lines split on `||` take turns) via `riot_chat::post_to_room` and answers
+privately where it was typed. With no room it posts to the room it was typed in
+(`QuickCommand::typed_in`, from the relay's `group_muc_target`), else Team in a
+match, the pregame room in agent select and Party outside a match
+(`target_room` over the Live Game snapshot's state). All chat only exists in a
+match. One post per 5 s (`COOLDOWN`); a failed post does not count. Whispers
+need no prefix (`bs` is in `BUILTIN_NAMES`). Not reserved: a saved custom
+trigger called `.bs` wins.
+
 ### Played before & parties
 
 `commands/encounters.rs` reads your last 10 matches (one match-list request,
