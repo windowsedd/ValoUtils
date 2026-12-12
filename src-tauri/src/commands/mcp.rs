@@ -958,6 +958,13 @@ fn mode_name(reduced: &Value) -> String {
     }
 }
 
+/// "win", "loss" or "draw" for your own team, plus (mine, best enemy) rounds.
+pub(super) fn own_team_result(reduced: &Value) -> (Option<&'static str>, u64, u64) {
+    let me = players(reduced).into_iter().find(|player| player.get("isSelf") == Some(&json!(true)));
+    let team_id = me.and_then(|me| me.get("teamId")).and_then(Value::as_str).unwrap_or_default();
+    team_result(reduced, team_id)
+}
+
 /// "win", "loss" or "draw" for `team_id`, plus (mine, best enemy) rounds.
 fn team_result(reduced: &Value, team_id: &str) -> (Option<&'static str>, u64, u64) {
     let teams: Vec<&Value> = reduced
@@ -1088,8 +1095,7 @@ pub(super) fn own_match_summary(
     maps: &HashMap<String, String>,
 ) -> Value {
     let me = players(reduced).into_iter().find(|player| player.get("isSelf") == Some(&json!(true)));
-    let team_id = me.and_then(|me| me.get("teamId")).and_then(Value::as_str).unwrap_or_default();
-    let (result, mine, enemy) = team_result(reduced, team_id);
+    let (result, mine, enemy) = own_team_result(reduced);
     let mut summary = serde_json::Map::new();
     summary.insert("matchId".into(), reduced.get("matchId").cloned().unwrap_or(Value::Null));
     summary.insert("startedAtMillis".into(), reduced.get("startMillis").cloned().unwrap_or(Value::Null));
