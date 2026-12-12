@@ -559,8 +559,12 @@ analysis. Results stay in Matches state by match ID; Regenerate makes a new call
 `/rage <name or agent>` (`QuickCommand::Rage`, `commands/rage.rs`) runs like the
 other quick commands: whispered to the bot, typed in the composer, or typed in a
 room (swallowed, answered privately). It matches a player of the current Live Game
-snapshot by Riot ID, name start or agent (never you; several matches ask "Which
-one?"), posts the reply from `rageReply` (Bot page → Built-in commands; `{name}`,
+snapshot by Riot ID, name start or agent, optionally with a team word before or
+after it (`al`/`ally`, `en`/`enemy`: `/rage en clove`, since both teams can play
+the same agent; never you). Several matches ask a numbered "Which one?" and keep
+the choices for 60 s (`ANSWER_WINDOW`): a bare `2`, `en` or name whispered to the
+bot or typed on the Bot page answers it (`dm_command_line` → `rage::answer_line`);
+the Chat box needs `/rage 2` (`composer_lines` says so). It then posts the reply from `rageReply` (Bot page → Built-in commands; `{name}`,
 `{agent}`; default "gg, let's focus next round") once via `riot_chat::post_to_room`
 (Team/Pregame for a teammate, All for an enemy; no All chat in agent select), and
 marks them for this match. The chat forwarder in `chat.rs` calls
