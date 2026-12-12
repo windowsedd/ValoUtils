@@ -758,7 +758,8 @@
 		"savedFooter": "唯讀 · 儲存在這台電腦",
 		"hoverTranslateHint": "將滑鼠移到訊息上即可翻譯",
 		"matchDetailsTab": "對戰詳細資訊",
-		"cmdRage": "冷靜回覆暴躁的玩家"
+		"cmdRage": "冷靜回覆暴躁的玩家",
+		"cmdBs": "發送你的喊話"
 	},
 	"settings": {
 		"groupMatchDb": "對戰資料庫",
@@ -1309,6 +1310,13 @@
 		"referenceGroupPresence": "上線狀態",
 		"referenceGroupMatch": "對戰資訊",
 		"referenceGroupParty": "隊伍與角色選擇",
+		"bsTitle": "喊話",
+		"bsSyntax": "/bs [team|all|party]",
+		"bsDesc": "把你的喊話發到聊天。在房間裡輸入就發到該房間；私訊或在這裡輸入時，英雄選擇與對戰中發到隊伍聊天，其他時候發到派對聊天。加上房間名稱可指定。最多每 5 秒一次。",
+		"bsExample": "/bs all",
+		"bsReplyLabel": "你的喊話",
+		"bsReplyPlaceholder": "that's bs",
+		"bsReplyHint": "用 || 分隔多句會輪流發送。留空則使用 \"that's bs\"。",
 		"rageTitle": "應對暴躁玩家",
 		"rageSyntax": "/rage [al|en] <名稱或特務>",
 		"rageDesc": "告訴我誰在暴躁。我會發送一次你的冷靜回覆（隊友在隊伍聊天、敵人在全體聊天），對方繼續時最多再回 2 次（間隔 60 秒），並每次私訊通知你。/rage 列出已標記的人；/rage off <名稱> 停止。對戰結束即清除。",

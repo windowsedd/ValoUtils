@@ -33,6 +33,7 @@ pub mod ai;
 pub mod app;
 pub mod battlepass;
 pub mod bloomline;
+pub mod bs;
 pub(crate) mod bot_template;
 pub mod career;
 pub mod chat;

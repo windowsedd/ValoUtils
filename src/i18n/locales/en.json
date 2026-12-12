@@ -767,7 +767,8 @@
     "savedFooter": "Read-only · saved on this PC",
     "hoverTranslateHint": "Hover a line to translate it",
     "matchDetailsTab": "Match details",
-    "cmdRage": "Calmly answer a raging player"
+    "cmdRage": "Calmly answer a raging player",
+    "cmdBs": "Post your call-out line"
   },
   "settings": {
     "groupMatchDb": "Match database",
@@ -1325,6 +1326,13 @@
     "referenceGroupPresence": "Presence",
     "referenceGroupMatch": "Match info",
     "referenceGroupParty": "Party and agent select",
+    "bsTitle": "Call-out",
+    "bsSyntax": "/bs [team|all|party]",
+    "bsDesc": "Posts your call-out line to chat. Typed in a room, it goes to that room; whispered or typed here, to Team chat in agent select or a match and Party chat outside one. Name a room to pick another. Once every 5 s at most.",
+    "bsExample": "/bs all",
+    "bsReplyLabel": "Your call-out line",
+    "bsReplyPlaceholder": "that's bs",
+    "bsReplyHint": "Separate several lines with || and they take turns. Empty uses \"that's bs\".",
     "rageTitle": "Rage replies",
     "rageSyntax": "/rage [al|en] <name or agent>",
     "rageDesc": "Tell me who is raging. I post your calm reply once (Team chat for a teammate, All chat for an enemy), answer them up to 2 more times when they keep going (60 s apart), and whisper you each time. /rage lists who's marked; /rage off <name> stops. Marks end with the match.",

@@ -28,6 +28,7 @@ pub(crate) async fn reply_lines(command: QuickCommand, app: Option<&AppHandle>) 
         QuickCommand::Last => last_lines(app).await,
         QuickCommand::Met => super::bot_template::met_lines(app).await,
         QuickCommand::Rage(rest) => super::rage::command(app, &rest).await,
+        QuickCommand::Bs(rest) => super::bs::command(app, &rest).await,
     };
     lines.iter().map(|line| clip_line(line, WHISPER_LINE_LIMIT)).collect()
 }
