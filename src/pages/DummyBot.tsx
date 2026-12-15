@@ -90,6 +90,42 @@ const readStoredTab = (): BotTab => {
 	}
 };
 
+/** A two-way switch like the Rage reply switch: one saved config value. */
+function ChoiceSwitch<T extends string>({
+	label,
+	value,
+	options,
+	onChange,
+}: {
+	label: string;
+	value: T | null;
+	options: { value: T; label: string; ai?: boolean }[];
+	onChange: (value: T) => void;
+}) {
+	return (
+		<div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-0.5 rounded-[8px] border border-(--border) bg-(--control) p-0.5">
+			{options.map((option) => (
+				<button
+					key={option.value}
+					type="button"
+					role="radio"
+					aria-checked={value === option.value}
+					disabled={value === null}
+					onClick={() => onChange(option.value)}
+					className={`flex h-7 items-center justify-center gap-1.5 rounded-[6px] text-[11px] font-medium transition-colors ${
+						value === option.value
+							? "bg-(--surface) text-(--text-primary) shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
+							: "text-(--text-muted) hover:text-(--text-secondary)"
+					}`}
+				>
+					{option.ai && <LuSparkles className="h-3 w-3 text-(--accent-selected)" aria-hidden="true" />}
+					{option.label}
+				</button>
+			))}
+		</div>
+	);
+}
+
 const fieldClass =
 	"min-w-0 w-full rounded-[6px] border border-(--border) bg-(--control) px-2 py-1.5 text-[12px] text-(--text-primary) outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]";
 const secondaryButton =
@@ -260,8 +296,13 @@ const DummyBot = () => {
 	/** Who writes the `/rage` reply: your fixed text, or the AI provider from a prompt. */
 	const [rageMode, setRageMode] = useState<"fixed" | "ai" | null>(null);
 	const [rageAiPrompt, setRageAiPrompt] = useState<string | null>(null);
-	/** `/bs` call-out line(s) (`bsReply`); null until config has loaded. */
-	const [bsReply, setBsReply] = useState<string | null>(null);
+	/** `/rage` style: roast them with their K/D, or the calm reply below. */
+	const [rageStyle, setRageStyle] = useState<"roast" | "calm" | null>(null);
+	/** Who writes roasts (`/bs`, `/rage` in Roast style): the built-in generator or the AI provider. */
+	const [roastMode, setRoastMode] = useState<"generator" | "ai" | null>(null);
+	/** Your own roast lines, `||`-separated, mixed into the generator. */
+	const [roastLines, setRoastLines] = useState<string | null>(null);
+	const [roastAiPrompt, setRoastAiPrompt] = useState<string | null>(null);
 	const aiConfigured = useAiConfigured();
 	const editorRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLInputElement>(null);
@@ -296,14 +337,20 @@ const DummyBot = () => {
 					rageReply?: unknown;
 					rageReplyMode?: unknown;
 					rageAiPrompt?: unknown;
-					bsReply?: unknown;
+					rageStyle?: unknown;
+					roastMode?: unknown;
+					roastLines?: unknown;
+					roastAiPrompt?: unknown;
 				};
 				setCustomCommands(normalizeCustomBotCommands(config.botCustomCommands));
 				// Read once: later polls must not overwrite what is being typed.
 				setRageReply((current) => current ?? (typeof config.rageReply === "string" ? config.rageReply : ""));
 				setRageAiPrompt((current) => current ?? (typeof config.rageAiPrompt === "string" ? config.rageAiPrompt : ""));
 				setRageMode((current) => current ?? (config.rageReplyMode === "ai" ? "ai" : "fixed"));
-				setBsReply((current) => current ?? (typeof config.bsReply === "string" ? config.bsReply : ""));
+				setRageStyle((current) => current ?? (config.rageStyle === "calm" ? "calm" : "roast"));
+				setRoastMode((current) => current ?? (config.roastMode === "ai" ? "ai" : "generator"));
+				setRoastLines((current) => current ?? (typeof config.roastLines === "string" ? config.roastLines : ""));
+				setRoastAiPrompt((current) => current ?? (typeof config.roastAiPrompt === "string" ? config.roastAiPrompt : ""));
 				setProvider(config.translatorProvider === "deepl" || config.translatorProvider === "ai" ? config.translatorProvider : "google");
 			} catch { /* ignore */ }
 		};
@@ -1104,90 +1151,146 @@ const DummyBot = () => {
 					<SectionCard title={t("dummyBot.rageTitle")}>
 						<ReferenceItem syntax={t("dummyBot.rageSyntax")} desc={t("dummyBot.rageDesc")} example={t("dummyBot.rageExample")} />
 						<div className="flex flex-col gap-2 px-3 pb-2.5 pt-1">
-							<div role="radiogroup" aria-label={t("dummyBot.rageModeLabel")} className="grid grid-cols-2 gap-0.5 rounded-[8px] border border-(--border) bg-(--control) p-0.5">
-								{(["fixed", "ai"] as const).map((mode) => (
-									<button
-										key={mode}
-										type="button"
-										role="radio"
-										aria-checked={rageMode === mode}
-										disabled={rageMode === null}
-										data-rage-mode={mode}
-										onClick={() => {
-											setRageMode(mode);
-											invoke("config_set", { args: ["rageReplyMode", mode] }).catch(reportIpcError);
-										}}
-										className={`flex h-7 items-center justify-center gap-1.5 rounded-[6px] text-[11px] font-medium transition-colors ${
-											rageMode === mode
-												? "bg-(--surface) text-(--text-primary) shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
-												: "text-(--text-muted) hover:text-(--text-secondary)"
-										}`}
-									>
-										{mode === "ai" && <LuSparkles className="h-3 w-3 text-(--accent-selected)" aria-hidden="true" />}
-										{t(mode === "ai" ? "dummyBot.rageModeAi" : "dummyBot.rageModeFixed")}
-									</button>
-								))}
-							</div>
-							{rageMode === "ai" && (
+							<ChoiceSwitch
+								label={t("dummyBot.rageStyleLabel")}
+								value={rageStyle}
+								options={[
+									{ value: "roast", label: t("dummyBot.rageStyleRoast") },
+									{ value: "calm", label: t("dummyBot.rageStyleCalm") },
+								]}
+								onChange={(style) => {
+									setRageStyle(style);
+									invoke("config_set", { args: ["rageStyle", style] }).catch(reportIpcError);
+								}}
+							/>
+							{rageStyle !== "calm" && (
+								<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.rageRoastHint")}</span>
+							)}
+						</div>
+						{rageStyle === "calm" && (
+							<div className="flex flex-col gap-2 px-3 pb-2.5">
+								<div role="radiogroup" aria-label={t("dummyBot.rageModeLabel")} className="grid grid-cols-2 gap-0.5 rounded-[8px] border border-(--border) bg-(--control) p-0.5">
+									{(["fixed", "ai"] as const).map((mode) => (
+										<button
+											key={mode}
+											type="button"
+											role="radio"
+											aria-checked={rageMode === mode}
+											disabled={rageMode === null}
+											data-rage-mode={mode}
+											onClick={() => {
+												setRageMode(mode);
+												invoke("config_set", { args: ["rageReplyMode", mode] }).catch(reportIpcError);
+											}}
+											className={`flex h-7 items-center justify-center gap-1.5 rounded-[6px] text-[11px] font-medium transition-colors ${
+												rageMode === mode
+													? "bg-(--surface) text-(--text-primary) shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
+													: "text-(--text-muted) hover:text-(--text-secondary)"
+											}`}
+										>
+											{mode === "ai" && <LuSparkles className="h-3 w-3 text-(--accent-selected)" aria-hidden="true" />}
+											{t(mode === "ai" ? "dummyBot.rageModeAi" : "dummyBot.rageModeFixed")}
+										</button>
+									))}
+								</div>
+								{rageMode === "ai" && (
+									<label className="flex flex-col gap-1">
+										<span className="text-[11px] font-medium text-(--text-secondary)">{t("dummyBot.rageAiPromptLabel")}</span>
+										<textarea
+											data-rage-ai-prompt=""
+											value={rageAiPrompt ?? ""}
+											rows={3}
+											maxLength={500}
+											onChange={(event) => setRageAiPrompt(event.target.value)}
+											onBlur={() => {
+												invoke("config_set", { args: ["rageAiPrompt", (rageAiPrompt ?? "").trim()] }).catch(reportIpcError);
+											}}
+											placeholder={t("dummyBot.rageAiPromptPlaceholder")}
+											className={`${fieldClass} resize-y leading-5`}
+										/>
+										<span className="text-[11px] leading-4 text-(--text-muted)">
+											{t("dummyBot.rageAiPromptHint")}
+											{!aiConfigured && <> {t("ai.configureHint")}</>}
+										</span>
+									</label>
+								)}
 								<label className="flex flex-col gap-1">
-									<span className="text-[11px] font-medium text-(--text-secondary)">{t("dummyBot.rageAiPromptLabel")}</span>
+									<span className="text-[11px] font-medium text-(--text-secondary)">
+										{t(rageMode === "ai" ? "dummyBot.rageFallbackLabel" : "dummyBot.rageReplyLabel")}
+									</span>
+									<input
+										data-rage-reply=""
+										value={rageReply ?? ""}
+										disabled={rageReply === null}
+										maxLength={200}
+										onChange={(event) => setRageReply(event.target.value)}
+										onBlur={() => {
+											invoke("config_set", { args: ["rageReply", (rageReply ?? "").trim()] }).catch(reportIpcError);
+										}}
+										placeholder={t("dummyBot.rageReplyPlaceholder")}
+										className={`${fieldClass} h-8`}
+									/>
+									<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.rageReplyHint")}</span>
+								</label>
+							</div>
+						)}
+					</SectionCard>
+					{/* Roasts for /bs and /rage in Roast style: the generator or the AI provider. */}
+					<SectionCard title={t("dummyBot.bsTitle")}>
+						<ReferenceItem syntax={t("dummyBot.bsSyntax")} desc={t("dummyBot.bsDesc")} example={t("dummyBot.bsExample")} />
+						<div className="flex flex-col gap-2 px-3 pb-2.5 pt-1">
+							<ChoiceSwitch
+								label={t("dummyBot.roastModeLabel")}
+								value={roastMode}
+								options={[
+									{ value: "generator", label: t("dummyBot.roastModeGenerator") },
+									{ value: "ai", label: t("dummyBot.roastModeAi"), ai: true },
+								]}
+								onChange={(mode) => {
+									setRoastMode(mode);
+									invoke("config_set", { args: ["roastMode", mode] }).catch(reportIpcError);
+								}}
+							/>
+							{roastMode === "ai" && (
+								<label className="flex flex-col gap-1">
+									<span className="text-[11px] font-medium text-(--text-secondary)">{t("dummyBot.roastAiPromptLabel")}</span>
 									<textarea
-										data-rage-ai-prompt=""
-										value={rageAiPrompt ?? ""}
+										data-roast-ai-prompt=""
+										value={roastAiPrompt ?? ""}
 										rows={3}
 										maxLength={500}
-										onChange={(event) => setRageAiPrompt(event.target.value)}
+										onChange={(event) => setRoastAiPrompt(event.target.value)}
 										onBlur={() => {
-											invoke("config_set", { args: ["rageAiPrompt", (rageAiPrompt ?? "").trim()] }).catch(reportIpcError);
+											invoke("config_set", { args: ["roastAiPrompt", (roastAiPrompt ?? "").trim()] }).catch(reportIpcError);
 										}}
-										placeholder={t("dummyBot.rageAiPromptPlaceholder")}
+										placeholder={t("dummyBot.roastAiPromptPlaceholder")}
 										className={`${fieldClass} resize-y leading-5`}
 									/>
 									<span className="text-[11px] leading-4 text-(--text-muted)">
-										{t("dummyBot.rageAiPromptHint")}
+										{t("dummyBot.roastAiPromptHint")}
 										{!aiConfigured && <> {t("ai.configureHint")}</>}
 									</span>
 								</label>
 							)}
 							<label className="flex flex-col gap-1">
 								<span className="text-[11px] font-medium text-(--text-secondary)">
-									{t(rageMode === "ai" ? "dummyBot.rageFallbackLabel" : "dummyBot.rageReplyLabel")}
+									{t(roastMode === "ai" ? "dummyBot.roastLinesFallbackLabel" : "dummyBot.roastLinesLabel")}
 								</span>
 								<input
-									data-rage-reply=""
-									value={rageReply ?? ""}
-									disabled={rageReply === null}
-									maxLength={200}
-									onChange={(event) => setRageReply(event.target.value)}
+									data-roast-lines=""
+									value={roastLines ?? ""}
+									disabled={roastLines === null}
+									maxLength={800}
+									onChange={(event) => setRoastLines(event.target.value)}
 									onBlur={() => {
-										invoke("config_set", { args: ["rageReply", (rageReply ?? "").trim()] }).catch(reportIpcError);
+										invoke("config_set", { args: ["roastLines", (roastLines ?? "").trim()] }).catch(reportIpcError);
 									}}
-									placeholder={t("dummyBot.rageReplyPlaceholder")}
+									placeholder={t("dummyBot.roastLinesPlaceholder")}
 									className={`${fieldClass} h-8`}
 								/>
-								<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.rageReplyHint")}</span>
+								<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.roastLinesHint")}</span>
 							</label>
 						</div>
-					</SectionCard>
-					{/* Your own call-out line, posted to chat with /bs. */}
-					<SectionCard title={t("dummyBot.bsTitle")}>
-						<ReferenceItem syntax={t("dummyBot.bsSyntax")} desc={t("dummyBot.bsDesc")} example={t("dummyBot.bsExample")} />
-						<label className="flex flex-col gap-1 px-3 pb-2.5 pt-1">
-							<span className="text-[11px] font-medium text-(--text-secondary)">{t("dummyBot.bsReplyLabel")}</span>
-							<input
-								data-bs-reply=""
-								value={bsReply ?? ""}
-								disabled={bsReply === null}
-								maxLength={500}
-								onChange={(event) => setBsReply(event.target.value)}
-								onBlur={() => {
-									invoke("config_set", { args: ["bsReply", (bsReply ?? "").trim()] }).catch(reportIpcError);
-								}}
-								placeholder={t("dummyBot.bsReplyPlaceholder")}
-								className={`${fieldClass} h-8`}
-							/>
-							<span className="text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.bsReplyHint")}</span>
-						</label>
 					</SectionCard>
 				</div>
 				<div className="flex min-w-0 flex-col gap-3.5">

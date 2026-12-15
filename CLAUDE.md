@@ -590,7 +590,10 @@ gets the reply again, at most 3 replies per match and 60 s apart, and a Dummy Bo
 heads-up (`send_bot_direct`, 20 s apart) quoting their line. `/rage` lists marks,
 `/rage off [name]` clears them; marks reset when the match id changes. Nothing is
 detected automatically and the REST-only path (no relay) gets no auto-replies.
-`rageReplyMode` "ai" (Bot page switch Fixed reply / AI-written) has the Settings →
+`rageStyle` (Bot page switch Roast / Calm; unset means "roast") picks the reply:
+Roast uses `roast::line` (see Roasts) for the first reply and every auto-reply;
+Calm uses the reply below.
+In Calm style, `rageReplyMode` "ai" (switch Fixed reply / AI-written) has the Settings →
 AI provider write each reply from `rageAiPrompt` (default `DEFAULT_AI_PROMPT`;
 `{agent}`, `{side}` teammate/enemy, `{name}` also becomes the agent) with the
 `BOT_LINE` system prompt and `clean_ai_line`; the player's Riot ID is never sent.
@@ -598,18 +601,24 @@ Any AI failure falls back to the fixed reply. The Bot page conversation uses
 `ChatComposer` with `useChatCommandHints` (`chat/command-hints.ts`, shared with
 Chat), so "." or "/" suggests every command, `/rage` included.
 
-### Call-out command
+### Roasts (/bs and /rage in Roast style)
 
-`/bs [team|all|party]` (`QuickCommand::Bs`, `commands/bs.rs`) posts your call-out
-line (`bsReply`, Bot page → Built-in commands → Call-out; default "that's bs";
-several lines split on `||` take turns) via `riot_chat::post_to_room` and answers
-privately where it was typed. With no room it posts to the room it was typed in
-(`QuickCommand::typed_in`, from the relay's `group_muc_target`), else Team in a
-match, the pregame room in agent select and Party outside a match
-(`target_room` over the Live Game snapshot's state). All chat only exists in a
-match. One post per 5 s (`COOLDOWN`); a failed post does not count. Whispers
-need no prefix (`bs` is in `BUILTIN_NAMES`). Not reserved: a saved custom
-trigger called `.bs` wins.
+`/bs [al|en] <name or agent>` (`QuickCommand::Bs`, `rage::bs_command`) picks a
+player like `/rage` (team words, numbered "Which one?" whose answer is turned back
+into `/bs …` by `rage::answer_line`; `Action` remembers which command asked) and
+posts one roast via `riot_chat::post_to_room` (`rage::room_for`: Team/Pregame for a
+teammate, All for an enemy, no All chat in agent select), at most once per 5 s per
+player. `commands/roast.rs` writes the line: `roastMode` "generator" (default)
+picks a random built-in line (a low-K/D set under 1.0, a high-K/D set, a no-stats
+set; never the same pick twice in a row) plus your `roastLines` (`||`-separated),
+filled with `{name}` (Riot ID without tag, else agent), `{agent}`, `{kd}`, and
+per-match `{kills}`/`{deaths}` and `{matches}` from Live Game's recent form
+(`LiveStatsCache::cached` for the match queue; Riot has no live in-match K/D);
+lines needing stats wait until they are known. "ai" sends `roastAiPrompt`
+(default `DEFAULT_AI_PROMPT`, `{agent}`, `{side}`, `{stats}`; never a Riot ID) with
+`BOT_LINE`, falling back to the generator. Lines stay game banter: no slurs,
+nothing about real life. Bot page → Built-in commands → Roast holds the switch,
+your lines and the prompt.
 
 ### Played before & parties
 

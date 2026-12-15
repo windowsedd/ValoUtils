@@ -1,7 +1,8 @@
 //! `/rage <player>`: you tell the Dummy Bot who is raging, and it answers them
-//! calmly for you.
+//! for you: a roast about their recent form (`rageStyle` "roast", the default,
+//! see `roast`) or your calm reply ("calm"). `/bs <player>` posts one roast.
 //!
-//! Marking someone posts your reply (`rageReply`, Bot page) once, in Team chat
+//! Marking someone posts the reply once, in Team chat
 //! for a teammate or All chat for an enemy. When they write again in Team or
 //! All, it answers in that room, at most [`MAX_REPLIES`] times per match and
 //! [`REPLY_COOLDOWN`] apart, and whispers you a heads-up with their line.
@@ -22,7 +23,9 @@ use crate::riot::models::ChatChannel;
 /// Config key for the reply text.
 pub const REPLY_KEY: &str = "rageReply";
 pub const DEFAULT_REPLY: &str = "gg, let's focus next round";
-/// "fixed" (default) or "ai": who writes the reply.
+/// "roast" (default: a roast from `roast`) or "calm" (the reply below).
+pub const STYLE_KEY: &str = "rageStyle";
+/// Calm style: "fixed" (default) or "ai": who writes the reply.
 pub const MODE_KEY: &str = "rageReplyMode";
 /// The prompt sent to the AI provider in "ai" mode (`{agent}`, `{side}`).
 pub const AI_PROMPT_KEY: &str = "rageAiPrompt";
@@ -72,13 +75,32 @@ struct Marked {
     last_heads_up: Option<Instant>,
 }
 
+/// The command a "Which one?" was asked for, so the answer finishes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Rage,
+    /// `/rage off`: the answer stops a mark instead of making one.
+    RageOff,
+    Bs,
+}
+
+impl Action {
+    /// The command line an answer is turned into, without the answer.
+    fn command(self) -> &'static str {
+        match self {
+            Action::Rage => "/rage ",
+            Action::RageOff => "/rage off ",
+            Action::Bs => "/bs ",
+        }
+    }
+}
+
 /// A "Which one?" the bot asked and is waiting on.
 #[derive(Debug, Clone)]
 struct Pending {
     /// The players listed, in the order they were numbered.
     choices: Vec<Candidate>,
-    /// Asked by `/rage off`, so the answer stops a mark instead of making one.
-    off: bool,
+    action: Action,
     asked: Instant,
 }
 
@@ -87,6 +109,8 @@ struct RageState {
     match_id: String,
     marked: HashMap<String, Marked>,
     pending: Option<Pending>,
+    /// The last `/bs`: who and when, for its cooldown.
+    last_bs: Option<(String, Instant)>,
 }
 
 /// How long a bare answer ("2", "en") to "Which one?" is taken as one.
@@ -94,9 +118,8 @@ pub const ANSWER_WINDOW: Duration = Duration::from_secs(60);
 /// The question's last line where a bare answer works (whispers, Bot page).
 const ASK_REPLY: &str = "Reply with the number, or al / en.";
 const ASK_REPLY_NUMBER: &str = "Reply with the number.";
-/// The same in the Chat box, where a bare "2" would be posted to the room.
-const ASK_COMPOSER: &str = "Type /rage and the number, or /rage al / /rage en.";
-const ASK_COMPOSER_NUMBER: &str = "Type /rage and the number.";
+/// One post per player per this long with `/bs`, so a repeat can't flood a room.
+const BS_COOLDOWN: Duration = Duration::from_secs(5);
 
 fn state() -> &'static Mutex<RageState> {
     static STATE: OnceLock<Mutex<RageState>> = OnceLock::new();
@@ -192,14 +215,14 @@ pub fn ask_lines(choices: &[&Candidate]) -> Vec<String> {
         .collect()
 }
 
-/// `/rage` lines for the Chat box: there an answer needs the `/rage` prefix,
-/// or it would be posted to the room.
-pub fn composer_lines(lines: Vec<String>) -> Vec<String> {
+/// `/rage` or `/bs` lines for the Chat box (`command` without the slash): there
+/// an answer needs the command, or it would be posted to the room.
+pub fn composer_lines(lines: Vec<String>, command: &str) -> Vec<String> {
     lines
         .into_iter()
         .map(|line| match line.as_str() {
-            ASK_REPLY => ASK_COMPOSER.to_string(),
-            ASK_REPLY_NUMBER => ASK_COMPOSER_NUMBER.to_string(),
+            ASK_REPLY => format!("Type /{command} and the number, or /{command} al / /{command} en."),
+            ASK_REPLY_NUMBER => format!("Type /{command} and the number."),
             _ => line,
         })
         .collect()
@@ -229,31 +252,31 @@ pub fn pick_choice<'a>(choices: &'a [Candidate], answer: &str) -> Option<Result<
 }
 
 /// A bare line whispered to the bot (or typed on the Bot page) that answers a
-/// pending "Which one?", as the `/rage` command to run. `None` otherwise, so
-/// other bot messages are untouched.
+/// pending "Which one?", as the `/rage` or `/bs` command to run. `None`
+/// otherwise, so other bot messages are untouched.
 pub fn answer_line(body: &str) -> Option<String> {
     let guard = state().lock().unwrap_or_else(PoisonError::into_inner);
     let pending = guard.pending.as_ref().filter(|pending| pending.asked.elapsed() < ANSWER_WINDOW)?;
     // A team with several players left still counts: the bot asks again.
     pick_choice(&pending.choices, body)
         .is_some()
-        .then(|| format!("/rage {}{}", if pending.off { "off " } else { "" }, body.trim()))
+        .then(|| format!("{}{}", pending.action.command(), body.trim()))
 }
 
 /// The player `query` names in `list`: first as the answer to a pending
 /// "Which one?" asked for the same action, then as a new query. Several
 /// matches ask (again) and wait for the answer.
-fn choose(state: &mut RageState, list: &[Candidate], query: &str, off: bool) -> Result<Candidate, Vec<String>> {
+fn choose(state: &mut RageState, list: &[Candidate], query: &str, action: Action) -> Result<Candidate, Vec<String>> {
     let now = Instant::now();
     let ask = |state: &mut RageState, many: Vec<&Candidate>| {
         let lines = ask_lines(&many);
-        state.pending = Some(Pending { choices: many.into_iter().cloned().collect(), off, asked: now });
+        state.pending = Some(Pending { choices: many.into_iter().cloned().collect(), action, asked: now });
         lines
     };
     if let Some(pending) = state
         .pending
         .take()
-        .filter(|pending| pending.off == off && now.duration_since(pending.asked) < ANSWER_WINDOW)
+        .filter(|pending| pending.action == action && now.duration_since(pending.asked) < ANSWER_WINDOW)
     {
         match pick_choice(&pending.choices, query) {
             Some(Ok(candidate)) => return Ok(candidate.clone()),
@@ -346,9 +369,13 @@ pub fn ai_prompt(template: &str, candidate: &Candidate) -> String {
     template.replace("{name}", agent).replace("{agent}", agent).replace("{side}", side)
 }
 
-/// The reply to post: written by the AI provider when `rageReplyMode` is
-/// "ai", else the fixed reply (also the fallback when the AI fails).
+/// The reply to post: a roast in Roast style (the default); in Calm style
+/// written by the AI provider when `rageReplyMode` is "ai", else the fixed
+/// reply (also the fallback when the AI fails).
 async fn reply_text(app: &AppHandle, candidate: &Candidate) -> String {
+    if config_text(app, STYLE_KEY) != "calm" {
+        return super::roast::line(app, candidate).await;
+    }
     if config_text(app, MODE_KEY) != "ai" {
         return fixed_reply(app, candidate);
     }
@@ -371,26 +398,87 @@ async fn reply_text(app: &AppHandle, candidate: &Candidate) -> String {
     }
 }
 
+/// The Live Game snapshot, its phase ("pregame" or "coregame") and match id,
+/// while in agent select or a match. Marks and questions from another match
+/// are dropped here.
+fn current_match(app: &AppHandle) -> Option<(Value, String)> {
+    let snapshot = app.state::<super::live::LiveCache>().recent_snapshot()?;
+    let phase = snapshot.get("state").and_then(Value::as_str)?.to_string();
+    let id = snapshot.pointer("/match/id").and_then(Value::as_str)?.to_lowercase();
+    if !matches!(phase.as_str(), "pregame" | "coregame") {
+        return None;
+    }
+    let mut guard = state().lock().unwrap_or_else(PoisonError::into_inner);
+    if guard.match_id != id {
+        guard.match_id = id;
+        guard.marked.clear();
+        guard.pending = None;
+        guard.last_bs = None;
+    }
+    Some((snapshot, phase))
+}
+
+/// A teammate is answered in Team chat (agent select's room in agent select);
+/// an enemy in All chat, which agent select doesn't have.
+pub fn room_for(ally: bool, phase: &str) -> Result<ChatChannel, String> {
+    match (ally, phase) {
+        (true, "pregame") => Ok(ChatChannel::Pregame),
+        (true, _) => Ok(ChatChannel::Team),
+        (false, "coregame") => Ok(ChatChannel::All),
+        (false, _) => Err("All chat opens when the match starts".into()),
+    }
+}
+
+/// `/bs <player>`: one roast at a player of the current match, in Team chat
+/// for a teammate or All chat for an enemy. Picks the player like `/rage`.
+pub(crate) async fn bs_command(app: &AppHandle, rest: &str) -> Vec<String> {
+    if rest.trim().is_empty() {
+        return vec!["Name a player or agent: /bs clove (al / en for a team)".into()];
+    }
+    let Some((snapshot, phase)) = current_match(app) else {
+        return vec!["Not in agent select or a match right now.".into()];
+    };
+    let (agents, _) = super::bot_template::content_names().await;
+    let all = candidates(&snapshot, &agents);
+    let chosen = choose(&mut state().lock().unwrap_or_else(PoisonError::into_inner), &all, rest, Action::Bs);
+    let candidate = match chosen {
+        Ok(candidate) => candidate,
+        Err(lines) => return lines,
+    };
+    let room = match room_for(candidate.ally, &phase) {
+        Ok(room) => room,
+        Err(error) => return vec![format!("Can't roast {} yet: {error}.", candidate.label())],
+    };
+    {
+        let mut guard = state().lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        if let Some((puuid, at)) = guard.last_bs.as_ref() {
+            if *puuid == candidate.puuid && now.duration_since(*at) < BS_COOLDOWN {
+                return vec!["Easy, one roast every 5 s.".into()];
+            }
+        }
+        guard.last_bs = Some((candidate.puuid.clone(), now));
+    }
+    let text = super::roast::line(app, &candidate).await;
+    match super::riot_chat::post_to_room(room, text.clone(), app).await {
+        Ok(()) => vec![format!("Said \"{text}\" to {} in {} chat.", candidate.label(), room.as_str())],
+        Err(error) => {
+            // A failed post shouldn't hold the next try back.
+            state().lock().unwrap_or_else(PoisonError::into_inner).last_bs = None;
+            vec![format!("Couldn't post to {} chat: {error}", room.as_str())]
+        }
+    }
+}
+
 /// `/rage …`: the private answer lines (whispered or shown under the composer).
 pub(crate) async fn command(app: &AppHandle, rest: &str) -> Vec<String> {
-    let snapshot = app.state::<super::live::LiveCache>().recent_snapshot();
-    let in_match = snapshot.as_ref().and_then(|snapshot| {
-        let state = snapshot.get("state").and_then(Value::as_str)?;
-        let id = snapshot.pointer("/match/id").and_then(Value::as_str)?;
-        matches!(state, "pregame" | "coregame").then(|| (state.to_string(), id.to_lowercase()))
-    });
     let mut words = rest.split_whitespace();
     let first = words.next().unwrap_or_default().to_lowercase();
-    let Some((phase, match_id)) = in_match else {
+    let Some((snapshot, phase)) = current_match(app) else {
         return vec!["Not in agent select or a match right now.".into()];
     };
     {
         let mut guard = state().lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.match_id != match_id {
-            guard.match_id = match_id.clone();
-            guard.marked.clear();
-            guard.pending = None;
-        }
         if first.is_empty() || first == "list" {
             if guard.marked.is_empty() {
                 return vec!["No one is marked. /rage <name or agent> to answer a raging player.".into()];
@@ -409,7 +497,7 @@ pub(crate) async fn command(app: &AppHandle, rest: &str) -> Vec<String> {
                 return vec![format!("Stopped answering {count} player(s).")];
             }
             let marked: Vec<Candidate> = guard.marked.values().map(|marked| marked.candidate.clone()).collect();
-            return match choose(&mut guard, &marked, &target, true) {
+            return match choose(&mut guard, &marked, &target, Action::RageOff) {
                 Ok(candidate) => {
                     guard.marked.remove(&candidate.puuid);
                     vec![format!("Stopped answering {}.", candidate.label())]
@@ -419,24 +507,16 @@ pub(crate) async fn command(app: &AppHandle, rest: &str) -> Vec<String> {
         }
     }
     let (agents, _) = super::bot_template::content_names().await;
-    let all = snapshot.as_ref().map(|snapshot| candidates(snapshot, &agents)).unwrap_or_default();
-    let chosen = choose(&mut state().lock().unwrap_or_else(PoisonError::into_inner), &all, rest, false);
+    let all = candidates(&snapshot, &agents);
+    let chosen = choose(&mut state().lock().unwrap_or_else(PoisonError::into_inner), &all, rest, Action::Rage);
     let candidate = match chosen {
         Ok(candidate) => candidate,
         Err(lines) => return lines,
     };
-    // A teammate is answered in Team chat; an enemy in All chat, which agent
-    // select doesn't have.
-    let room = match (candidate.ally, phase.as_str()) {
-        (true, "pregame") => Some(ChatChannel::Pregame),
-        (true, _) => Some(ChatChannel::Team),
-        (false, "coregame") => Some(ChatChannel::All),
-        (false, _) => None,
-    };
     let text = reply_text(app, &candidate).await;
-    let posted = match room {
-        Some(room) => super::riot_chat::post_to_room(room, text.clone(), app).await.map(|_| room),
-        None => Err(crate::riot::error::RiotError::InvalidCommand("All chat opens when the match starts".into())),
+    let posted = match room_for(candidate.ally, &phase) {
+        Ok(room) => super::riot_chat::post_to_room(room, text.clone(), app).await.map(|_| room),
+        Err(error) => Err(crate::riot::error::RiotError::InvalidCommand(error)),
     };
     {
         let mut guard = state().lock().unwrap_or_else(PoisonError::into_inner);
@@ -550,7 +630,8 @@ mod tests {
             ask_lines(&many),
             ["Which one?", "1. calm#1 (Clove, ally)", "2. loud#2 (Clove, enemy)", "Reply with the number, or al / en."]
         );
-        assert_eq!(composer_lines(ask_lines(&many))[3], "Type /rage and the number, or /rage al / /rage en.");
+        assert_eq!(composer_lines(ask_lines(&many), "rage")[3], "Type /rage and the number, or /rage al / /rage en.");
+        assert_eq!(composer_lines(ask_lines(&many), "bs")[3], "Type /bs and the number, or /bs al / /bs en.");
         for query in ["enemy clove", "en clove", "clove en", "Clove (enemy)", "their Clove"] {
             assert_eq!(find_target(&lobby, query).map(|c| c.name.as_str()), Ok("loud#2"), "{query}");
         }
@@ -583,16 +664,16 @@ mod tests {
     fn a_pending_question_takes_the_answer_once() {
         let lobby = vec![player("calm#1", "Clove", true), player("loud#2", "Clove", false)];
         let mut state = RageState::default();
-        let asked = choose(&mut state, &lobby, "clove", false);
+        let asked = choose(&mut state, &lobby, "clove", Action::Rage);
         assert!(asked.is_err_and(|lines| lines[0] == "Which one?"));
-        // An answer for /rage off doesn't take a mark's question.
-        assert!(choose(&mut state, &lobby, "2", true).is_err());
+        // An answer for /rage off or /bs doesn't take a mark's question.
+        assert!(choose(&mut state, &lobby, "2", Action::RageOff).is_err());
         let mut state = RageState::default();
-        let _ = choose(&mut state, &lobby, "clove", false);
-        assert_eq!(choose(&mut state, &lobby, "2", false).map(|c| c.name), Ok("loud#2".into()));
+        let _ = choose(&mut state, &lobby, "clove", Action::Rage);
+        assert_eq!(choose(&mut state, &lobby, "2", Action::Rage).map(|c| c.name), Ok("loud#2".into()));
         assert!(state.pending.is_none());
         // Answered: "2" is a name again.
-        assert!(choose(&mut state, &lobby, "2", false).is_err_and(|lines| lines[0].starts_with("No one called '2'")));
+        assert!(choose(&mut state, &lobby, "2", Action::Rage).is_err_and(|lines| lines[0].starts_with("No one called '2'")));
     }
 
     #[test]
@@ -620,5 +701,25 @@ mod tests {
         assert!(reply_due(&marked, now + REPLY_COOLDOWN));
         marked.replies = MAX_REPLIES;
         assert!(!reply_due(&marked, now + REPLY_COOLDOWN * 5));
+    }
+
+    #[test]
+    fn bs_questions_are_answered_as_bs() {
+        let lobby = vec![player("calm#1", "Clove", true), player("loud#2", "Clove", false)];
+        let mut state = RageState::default();
+        assert!(choose(&mut state, &lobby, "clove", Action::Bs).is_err());
+        assert_eq!(state.pending.as_ref().map(|pending| pending.action.command()), Some("/bs "));
+        // A /rage answer doesn't take /bs's question.
+        assert!(choose(&mut state, &lobby, "en", Action::Rage).is_err());
+        let _ = choose(&mut state, &lobby, "clove", Action::Bs);
+        assert_eq!(choose(&mut state, &lobby, "en", Action::Bs).map(|c| c.name), Ok("loud#2".into()));
+    }
+
+    #[test]
+    fn teammates_are_answered_in_team_chat_enemies_in_all() {
+        assert_eq!(room_for(true, "pregame"), Ok(ChatChannel::Pregame));
+        assert_eq!(room_for(true, "coregame"), Ok(ChatChannel::Team));
+        assert_eq!(room_for(false, "coregame"), Ok(ChatChannel::All));
+        assert!(room_for(false, "pregame").is_err());
     }
 }

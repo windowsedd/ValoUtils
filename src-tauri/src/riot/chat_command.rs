@@ -553,14 +553,14 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
     (&["code"], &["/code create", "Creates your party's invite code and link, sent only to you."]),
     (&["rage"], &[
         "/rage <name or agent>   /rage off <name>   /rage",
-        "Posts your calm reply once to someone raging, then answers them",
-        "up to 2 more times (60 s apart) and tells you when they rage again.",
+        "Roasts someone raging with their recent K/D (or your calm reply),",
+        "then answers them up to 2 more times (60 s apart) and tells you.",
         "Two Cloves? I ask which one: reply 2 or en. Or say it: /rage en clove",
     ]),
     (&["bs"], &[
-        "/bs [team|all|party]",
-        "Posts your call-out line (set on the Bot page). Typed in a room, it",
-        "posts there; otherwise to Team in a match, Party outside one.",
+        "/bs <name or agent>   /bs en clove",
+        "Roasts a toxic player once with their recent K/D: Team chat for an",
+        "ally, All chat for an enemy. Bot page: generator or AI.",
     ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",
@@ -574,8 +574,8 @@ const HELP_OVERVIEW: &[&str] = &[
     "Match: /who /met /rr /last /tran",
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
-    "Rage: /rage <name or agent> replies calmly to a raging player",
-    "Call out: /bs [team|all|party] posts your line",
+    "Rage: /rage <name or agent> keeps answering a raging player",
+    "Roast: /bs <name or agent> roasts a toxic player with their K/D",
     "Presence: $online $offline $mobile $status",
     "In party/team/all chat: /tran /who /met /rr /last /rage /bs /help and $.",
     "Details: /help <command>, e.g. /help tran",
@@ -608,20 +608,8 @@ pub enum QuickCommand {
     Met,
     /// `/rage <player>`, `/rage off <player>`, `/rage` (list): see `commands::rage`.
     Rage(String),
-    /// `/bs [party|team|all]`: posts your call-out line; see `commands::bs`.
+    /// `/bs <player>`: posts one roast at them; see `commands::rage::bs_command`.
     Bs(String),
-}
-
-impl QuickCommand {
-    /// Typed in `room`: a `/bs` that names no room posts back into that room.
-    pub fn typed_in(self, room: Option<ChatChannel>) -> Self {
-        match (self, room) {
-            (QuickCommand::Bs(rest), Some(room)) if rest.trim().is_empty() => {
-                QuickCommand::Bs(room.as_str().to_string())
-            }
-            (command, _) => command,
-        }
-    }
 }
 
 pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
@@ -1748,15 +1736,9 @@ mod tests {
     }
 
     #[test]
-    fn bs_posts_back_into_the_room_it_was_typed_in() {
-        assert_eq!(parse_quick_command("/bs"), Some(QuickCommand::Bs(String::new())));
-        assert_eq!(parse_quick_command(".bs all"), Some(QuickCommand::Bs("all".into())));
-        assert_eq!(dm_command_line("bs team"), "/bs team");
-        let typed = |line: &str, room| parse_quick_command(line).map(|command| command.typed_in(room));
-        assert_eq!(typed("/bs", Some(ChatChannel::All)), Some(QuickCommand::Bs("all".into())));
-        // A room it names wins; whispers have no room to fall back to.
-        assert_eq!(typed("/bs party", Some(ChatChannel::All)), Some(QuickCommand::Bs("party".into())));
-        assert_eq!(typed("/bs", None), Some(QuickCommand::Bs(String::new())));
-        assert_eq!(typed("/who", Some(ChatChannel::Team)), Some(QuickCommand::Who));
+    fn bs_names_a_player() {
+        assert_eq!(parse_quick_command("/bs en clove"), Some(QuickCommand::Bs("en clove".into())));
+        assert_eq!(parse_quick_command(".bs"), Some(QuickCommand::Bs(String::new())));
+        assert_eq!(dm_command_line("bs reyna"), "/bs reyna");
     }
 }
