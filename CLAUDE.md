@@ -890,7 +890,13 @@ create/disable/join party code through the existing MCP/riot_chat helpers).
 Room lines carry `side` ("ally"/"enemy") from the Live Game snapshot roster
 (`match_roster`, by sender PUUID, like the desktop `chatSenderSide`); All chat
 shows them as Ally/Enemy tags. A sender Riot names only by PUUID is shown by Riot
-ID from the roster, else their agent (hidden names), else "Unknown player".
+ID from the roster, else their agent (hidden names); with no name `from` is null
+and the page says Ally/Enemy or Unknown player.
+The page follows the desktop app's language: `src/i18n/config.ts` saves it as
+`appLanguage` (at startup and on every change), `remote.rs` stamps it into
+`<html lang>` when serving the page and adds `language` to `/api/state`, and the
+page's `STRINGS` (en, ko, zh-TW, same wording as the app's locale files) switch
+live. Messages that come from Riot or the backend (errors, party replies) stay as sent.
 Only loopback, private LAN, link-local and Tailscale `100.64.0.0/10` (plus IPv6
 ULA/link-local) peers are answered; foreign `Origin`s are refused; every API call
 needs `Authorization: Bearer <remoteToken>`. The QR URL is

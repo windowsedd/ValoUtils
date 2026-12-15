@@ -264,10 +264,22 @@ fn body_json(body: &Bytes) -> Option<Value> {
         .filter(Value::is_object)
 }
 
-async fn page(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> Response {
+/// The desktop app's language (`appLanguage`, Settings → General), as one of
+/// the page's languages; English otherwise.
+fn page_language(app: &AppHandle) -> &'static str {
+    match app.state::<crate::store::ConfigStore>().get("appLanguage").as_ref().and_then(Value::as_str) {
+        Some("ko" | "kr") => "ko",
+        Some("zh-TW") => "zh-TW",
+        _ => "en",
+    }
+}
+
+async fn page(State(app): State<AppHandle>, ConnectInfo(peer): ConnectInfo<SocketAddr>) -> Response {
     if !allowed_peer(peer.ip()) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // The page starts in the app's language; `/api/state` carries later changes.
+    let page = PAGE.replacen("<html lang=\"en\">", &format!("<html lang=\"{}\">", page_language(&app)), 1);
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
@@ -279,7 +291,7 @@ async fn page(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> Response {
                 "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
             ),
         ],
-        PAGE,
+        page,
     )
         .into_response()
 }
@@ -316,7 +328,11 @@ async fn chat_state(
     if let Some(response) = guard(&app, peer, &headers) {
         return response;
     }
-    json_response(StatusCode::OK, cached_chat(&app).await)
+    let mut view = cached_chat(&app).await;
+    if let Some(view) = view.as_object_mut() {
+        view.insert("language".into(), json!(page_language(&app)));
+    }
+    json_response(StatusCode::OK, view)
 }
 
 async fn party_state(
@@ -587,7 +603,9 @@ fn roster_from_snapshot(snapshot: &Value, agents: &HashMap<String, String>) -> R
 
 /// One normalized chat message as the page draws it, with `side` ("ally" or
 /// "enemy") when the sender is in the current match. A sender Riot only gives
-/// as a PUUID is named by their agent, else by their side.
+/// as a PUUID is named from the roster (Riot ID, else agent); with no name at
+/// all `from` is null and the page says Ally, Enemy or Unknown player in the
+/// app's language.
 fn message_line(message: &Value, roster: &Roster) -> Value {
     let you = message.get("isSelf").and_then(Value::as_bool).unwrap_or(false);
     let player = (!you)
@@ -596,11 +614,9 @@ fn message_line(message: &Value, roster: &Roster) -> Value {
     let name = message.get("senderName").and_then(Value::as_str).unwrap_or_default().trim();
     let named = !name.is_empty() && !crate::commands::chat::looks_like_puuid(name);
     let from = match player {
-        _ if named => name.to_string(),
-        Some(player) if !player.label.is_empty() => player.label.clone(),
-        Some(player) => (if player.ally { "Ally" } else { "Enemy" }).to_string(),
-        None if you => name.to_string(),
-        None => "Unknown player".to_string(),
+        _ if named => Some(name.to_string()),
+        Some(player) if !player.label.is_empty() => Some(player.label.clone()),
+        _ => None,
     };
     json!({
         "id": message.get("id"),
@@ -777,7 +793,13 @@ mod tests {
         assert_eq!(line("MATE", "Mate#NA1")["side"], "ally");
         // Outside the roster: no side, and still no raw PUUID.
         let stranger = message_line(&json!({ "sender": "11111111-2222-3333-4444-555555555555", "senderName": "11111111-2222-3333-4444-555555555555" }), &roster);
-        assert_eq!((stranger["from"].as_str(), stranger["side"].as_str()), (Some("Unknown player"), None));
+        assert_eq!((stranger["from"].as_str(), stranger["side"].as_str()), (None, None));
+        let nameless = roster_from_snapshot(&json!({ "players": [
+            { "puuid": "me", "teamId": "Blue", "isSelf": true },
+            { "puuid": "foe", "teamId": "Red", "incognito": true }
+        ]}), &agents);
+        let foe = message_line(&json!({ "sender": "foe", "senderName": "" }), &nameless);
+        assert_eq!((foe["from"].as_str(), foe["side"].as_str()), (None, Some("enemy")));
         let mine = message_line(&json!({ "sender": "me", "senderName": "Me#1", "isSelf": true }), &roster);
         assert_eq!(mine["side"], Value::Null);
         // Not in a match: no roster, so no tags.

@@ -195,7 +195,7 @@ body.drawer .drawer-bg { display: block; }
   <div class="drawer-bg" id="drawerBg"></div>
   <aside id="side" aria-label="Chats">
     <div class="side-head">
-      <strong>Chats</strong>
+      <strong id="sideTitle">Chats</strong>
       <button class="icon-btn" id="sideClose" type="button" aria-label="Close">✕</button>
     </div>
     <div class="side-list" id="sideList"></div>
@@ -243,6 +243,262 @@ function clearToken() {
   }
 }
 let token = loadToken();
+
+// ---- language: the desktop app's (Settings → General), stamped into <html lang>
+// when the page is served and sent again with every /api/state reply.
+const STRINGS = {
+  "en": {
+    chats: "Chats",
+    close: "Close",
+    remoteChat: "Remote chat",
+    party: "Party",
+    team: "Team",
+    all: "All",
+    friends: "Friends",
+    partyQueue: "Party & queue",
+    searching: "Searching · {q}",
+    inParty: "{n} in party",
+    rooms: "ROOMS",
+    friendsOnline: "FRIENDS · {n} ONLINE",
+    noFriendsOnline: "No friends online.",
+    loading: "Loading…",
+    friend: "Friend",
+    online: "Online",
+    offline: "Offline",
+    allFriends: "All friends",
+    you: "You",
+    ended: "ended",
+    noMessages: "No messages yet",
+    saySomething: "Say something.",
+    hintParty: "Open VALORANT on the PC",
+    hintTeam: "During agent select or a match",
+    hintAll: "During a match",
+    message: "Message",
+    send: "Send",
+    notSent: "Not sent.",
+    notSentOffline: "Not sent: can't reach ValoUtils.",
+    notPaired: "Not paired",
+    pairHelp: "Open ValoUtils on your PC → Settings → Remote chat, and scan the QR code with this phone.",
+    back: "‹ Back",
+    noRoom_party: "No party chat",
+    noRoom_team: "No team chat",
+    noRoom_all: "No all chat",
+    roomPartyHelp: "Open VALORANT on the PC to join party chat.",
+    roomMatchHelp: "This room exists during agent select or a match.",
+    matchEnded: "Match ended — read only",
+    searchFriends: "Search friends",
+    noFriendsMatch: "No friends match.",
+    noFriendsToShow: "No friends to show.",
+    ally: "Ally",
+    enemy: "Enemy",
+    unknownPlayer: "Unknown player",
+    errSignedOut: "Riot Client isn't signed in on the PC.",
+    errChat: "Chat isn't available right now.",
+    errReach: "Can't reach ValoUtils. Is the PC on and the app open?",
+    noParty: "No party right now.",
+    failed: "That didn't work.",
+    partyCode: "Party code",
+    partyCodeIs: "Party code {code}",
+    done: "Done.",
+    reachShort: "Can't reach ValoUtils.",
+    searchingMatch: "Searching for a match",
+    openParty: "Open party",
+    closedParty: "Closed party",
+    player: "Player",
+    youTag: "YOU",
+    leader: "LEADER",
+    queue: "Queue",
+    startQueue: "Start queue",
+    stopQueue: "Stop queue",
+    copy: "Copy",
+    copied: "Copied.",
+    copyUnavailable: "Copy isn't available here.",
+    newCode: "New code",
+    createCode: "Create code",
+    turnOffCode: "Turn off code",
+    codePlaceholder: "Code or party link",
+    enterCode: "Enter a party code.",
+    join: "Join",
+    leaveConfirm: "Leave the party?",
+    leaveParty: "Leave party",
+  },
+  "ko": {
+    chats: "채팅",
+    close: "닫기",
+    remoteChat: "원격 채팅",
+    party: "파티",
+    team: "팀",
+    all: "전체",
+    friends: "친구",
+    partyQueue: "파티 및 대기열",
+    searching: "매칭 중 · {q}",
+    inParty: "파티 {n}명",
+    rooms: "채팅방",
+    friendsOnline: "친구 · {n}명 온라인",
+    noFriendsOnline: "온라인 친구가 없습니다.",
+    loading: "불러오는 중…",
+    friend: "친구",
+    online: "온라인",
+    offline: "오프라인",
+    allFriends: "모든 친구",
+    you: "나",
+    ended: "종료됨",
+    noMessages: "아직 메시지가 없습니다",
+    saySomething: "메시지를 보내 보세요.",
+    hintParty: "PC에서 VALORANT를 실행하세요",
+    hintTeam: "요원 선택 또는 경기 중",
+    hintAll: "경기 중",
+    message: "메시지",
+    send: "보내기",
+    notSent: "보내지 못했습니다.",
+    notSentOffline: "보내지 못했습니다: ValoUtils에 연결할 수 없습니다.",
+    notPaired: "연결되지 않음",
+    pairHelp: "PC에서 ValoUtils → 설정 → 원격 채팅을 열고 이 휴대폰으로 QR 코드를 스캔하세요.",
+    back: "‹ 뒤로",
+    noRoom_party: "파티 채팅 없음",
+    noRoom_team: "팀 채팅 없음",
+    noRoom_all: "전체 채팅 없음",
+    roomPartyHelp: "PC에서 VALORANT를 실행하면 파티 채팅에 참여합니다.",
+    roomMatchHelp: "이 채팅방은 요원 선택이나 경기 중에만 있습니다.",
+    matchEnded: "경기 종료 — 읽기 전용",
+    searchFriends: "친구 검색",
+    noFriendsMatch: "일치하는 친구가 없습니다.",
+    noFriendsToShow: "표시할 친구가 없습니다.",
+    ally: "아군",
+    enemy: "적군",
+    unknownPlayer: "알 수 없는 플레이어",
+    errSignedOut: "PC의 라이엇 클라이언트에 로그인되어 있지 않습니다.",
+    errChat: "지금은 채팅을 사용할 수 없습니다.",
+    errReach: "ValoUtils에 연결할 수 없습니다. PC가 켜져 있고 앱이 열려 있나요?",
+    noParty: "지금은 파티가 없습니다.",
+    failed: "실패했습니다.",
+    partyCode: "파티 코드",
+    partyCodeIs: "파티 코드 {code}",
+    done: "완료했습니다.",
+    reachShort: "ValoUtils에 연결할 수 없습니다.",
+    searchingMatch: "매칭 중",
+    openParty: "공개 파티",
+    closedParty: "비공개 파티",
+    player: "플레이어",
+    youTag: "나",
+    leader: "파티장",
+    queue: "대기열",
+    startQueue: "매칭 시작",
+    stopQueue: "매칭 중지",
+    copy: "복사",
+    copied: "복사했습니다.",
+    copyUnavailable: "여기서는 복사할 수 없습니다.",
+    newCode: "새 코드",
+    createCode: "코드 만들기",
+    turnOffCode: "코드 끄기",
+    codePlaceholder: "코드 또는 파티 링크",
+    enterCode: "파티 코드를 입력하세요.",
+    join: "참가",
+    leaveConfirm: "파티를 나갈까요?",
+    leaveParty: "파티 나가기",
+  },
+  "zh-TW": {
+    chats: "聊天",
+    close: "關閉",
+    remoteChat: "遠端聊天",
+    party: "隊伍",
+    team: "團隊",
+    all: "全體",
+    friends: "好友",
+    partyQueue: "隊伍與佇列",
+    searching: "配對中 · {q}",
+    inParty: "隊伍 {n} 人",
+    rooms: "聊天室",
+    friendsOnline: "好友 · {n} 人在線",
+    noFriendsOnline: "沒有在線好友。",
+    loading: "載入中…",
+    friend: "好友",
+    online: "在線",
+    offline: "離線",
+    allFriends: "所有好友",
+    you: "你",
+    ended: "已結束",
+    noMessages: "還沒有訊息",
+    saySomething: "說點什麼吧。",
+    hintParty: "在電腦上開啟 VALORANT",
+    hintTeam: "選角或對戰中",
+    hintAll: "對戰中",
+    message: "訊息",
+    send: "傳送",
+    notSent: "未送出。",
+    notSentOffline: "未送出：無法連線到 ValoUtils。",
+    notPaired: "尚未配對",
+    pairHelp: "在電腦開啟 ValoUtils → 設定 → 遠端聊天，再用這支手機掃描 QR 碼。",
+    back: "‹ 返回",
+    noRoom_party: "沒有隊伍聊天",
+    noRoom_team: "沒有團隊聊天",
+    noRoom_all: "沒有全體聊天",
+    roomPartyHelp: "在電腦上開啟 VALORANT 即可加入隊伍聊天。",
+    roomMatchHelp: "這個聊天室只在選角或對戰中存在。",
+    matchEnded: "對戰已結束 — 唯讀",
+    searchFriends: "搜尋好友",
+    noFriendsMatch: "沒有符合的好友。",
+    noFriendsToShow: "沒有可顯示的好友。",
+    ally: "隊友",
+    enemy: "敵人",
+    unknownPlayer: "未知玩家",
+    errSignedOut: "電腦上的 Riot 用戶端尚未登入。",
+    errChat: "目前無法使用聊天。",
+    errReach: "無法連線到 ValoUtils。電腦有開機、程式有開著嗎？",
+    noParty: "目前沒有隊伍。",
+    failed: "操作失敗。",
+    partyCode: "隊伍代碼",
+    partyCodeIs: "隊伍代碼 {code}",
+    done: "完成。",
+    reachShort: "無法連線到 ValoUtils。",
+    searchingMatch: "配對中",
+    openParty: "公開隊伍",
+    closedParty: "非公開隊伍",
+    player: "玩家",
+    youTag: "你",
+    leader: "隊長",
+    queue: "佇列",
+    startQueue: "開始配對",
+    stopQueue: "停止配對",
+    copy: "複製",
+    copied: "已複製。",
+    copyUnavailable: "這裡無法複製。",
+    newCode: "新代碼",
+    createCode: "建立代碼",
+    turnOffCode: "關閉代碼",
+    codePlaceholder: "代碼或隊伍連結",
+    enterCode: "請輸入隊伍代碼。",
+    join: "加入",
+    leaveConfirm: "要離開隊伍嗎？",
+    leaveParty: "離開隊伍",
+  },
+};
+let lang = STRINGS[document.documentElement.lang] ? document.documentElement.lang : "en";
+function t(key, vars) {
+  let text = (STRINGS[lang] || STRINGS.en)[key] ?? STRINGS.en[key] ?? key;
+  for (const [k, v] of Object.entries(vars || {})) text = text.replace("{" + k + "}", v);
+  return text;
+}
+/** The words that live in the page markup rather than in rendered views. */
+function applyStatic() {
+  document.documentElement.lang = lang;
+  $("menuBtn").setAttribute("aria-label", t("chats"));
+  $("side").setAttribute("aria-label", t("chats"));
+  $("sideTitle").textContent = t("chats");
+  $("sideClose").setAttribute("aria-label", t("close"));
+  $("sideParty").textContent = t("partyQueue");
+  $("partyBtn").textContent = t("party");
+  $("sheet").setAttribute("aria-label", t("party"));
+}
+function setLanguage(next) {
+  if (!STRINGS[next] || next === lang) return;
+  lang = next;
+  lastSig = "";
+  applyStatic();
+  renderSheet();
+}
+/** Display name of a line's sender: their name, else Ally/Enemy, else Unknown player. */
+const senderName = (m) => m.you ? t("you") : (m.from || (m.side ? t(m.side) : t("unknownPlayer")));
 
 const state = { tab: "party", friend: null, history: {}, chat: null, party: null, partyError: "", error: "", code: null, search: "", drafts: {}, seen: {} };
 const $ = (id) => document.getElementById(id);
@@ -298,6 +554,7 @@ async function pollChat() {
   try {
     const reply = await api("/api/state");
     online = true;
+    if (reply.language) setLanguage(reply.language);
     if (reply.success) {
       state.chat = reply; state.error = "";
       if (state.tab === "friends" && state.friend && (++whisperTick % 2 === 0)) {
@@ -306,8 +563,8 @@ async function pollChat() {
       }
       for (const [tab, room] of Object.entries(reply.rooms || {})) if (room && state.seen[tab] === undefined) markSeen(tab, room.messages);
     }
-    else { state.error = reply.code === "loginRequired" ? "Riot Client isn't signed in on the PC." : (reply.error || "Chat isn't available right now."); }
-  } catch (e) { if (e.message !== "unpaired") { online = false; state.error = "Can't reach ValoUtils. Is the PC on and the app open?"; } }
+    else { state.error = reply.code === "loginRequired" ? t("errSignedOut") : (reply.error || t("errChat")); }
+  } catch (e) { if (e.message !== "unpaired") { online = false; state.error = t("errReach"); } }
   render();
   chatTimer = setTimeout(pollChat, document.hidden ? 15000 : 3000);
 }
@@ -317,7 +574,7 @@ async function pollParty() {
   try {
     const reply = await api("/api/party");
     if (reply.success) { state.party = reply.party; state.partyError = ""; }
-    else { state.party = null; state.partyError = reply.error || "No party right now."; }
+    else { state.party = null; state.partyError = reply.error || t("noParty"); }
   } catch {}
   renderSheet(); renderHeader();
   partyTimer = setTimeout(pollParty, document.hidden ? 30000 : (sheetOpen() ? 4000 : 10000));
@@ -328,13 +585,12 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { po
 function renderHeader() {
   $("dot").className = "dot" + (online === true && !state.error ? " ok" : online === false || state.error ? " bad" : "");
   const p = state.party;
-  $("sub").textContent = p ? (p.searching ? "Searching · " + (p.queue || "") : (p.members?.length || 1) + " in party") : "Remote chat";
+  $("sub").textContent = p ? (p.searching ? t("searching", { q: p.queue || "" }) : t("inParty", { n: p.members?.length || 1 })) : t("remoteChat");
   const rooms = state.chat?.rooms || {};
   for (const b of $("tabs").querySelectorAll("button")) {
     const tab = b.dataset.tab;
     b.setAttribute("aria-selected", String(tab === state.tab));
-    const label = tab[0].toUpperCase() + tab.slice(1);
-    b.textContent = label;
+    b.textContent = t(tab);
     if (tab === "friends") {
       const unread = (state.chat?.friends || []).reduce((n, f) => n + friendUnread(f), 0);
       if (unread) b.append(el("span", { class: "badge" }, unread > 99 ? "99+" : unread));
@@ -373,14 +629,14 @@ function friendUnread(f) {
 
 function preview(messages) {
   const m = messages?.[messages.length - 1];
-  return m ? (m.you ? "You: " : (m.from ? m.from.split("#")[0] + ": " : "")) + (m.text || "") : "";
+  return m ? senderName(m).split("#")[0] + ": " + (m.text || "") : "";
 }
 
 // ---- sidebar
 const ROOMS = [
-  ["party", "Party", "P", "Open VALORANT on the PC"],
-  ["team", "Team", "T", "During agent select or a match"],
-  ["all", "All", "A", "During a match"],
+  ["party", "P", "hintParty"],
+  ["team", "T", "hintTeam"],
+  ["all", "A", "hintAll"],
 ];
 let whisperTick = 0;
 /** Full whisper history (the summary carries only recent lines); `read` also marks it read in Riot. */
@@ -414,8 +670,8 @@ function renderSidebar() {
   const list = $("sideList");
   const top = list.scrollTop;
   const rooms = state.chat?.rooms || {};
-  const items = [el("div", { class: "side-label" }, "ROOMS")];
-  for (const [tab, name, icon, hint] of ROOMS) {
+  const items = [el("div", { class: "side-label" }, t("rooms"))];
+  for (const [tab, icon, hint] of ROOMS) {
     const room = rooms[tab];
     const unread = roomUnread(tab);
     items.push(el("button", {
@@ -424,8 +680,8 @@ function renderSidebar() {
     },
       el("span", { class: "room-icon", "aria-hidden": "true" }, icon),
       el("span", { class: "who" },
-        el("div", { class: "side-name" }, name + (room?.ended ? " · ended" : "")),
-        el("div", { class: "side-prev" }, room ? (preview(room.messages) || "No messages yet") : hint)),
+        el("div", { class: "side-name" }, t(tab) + (room?.ended ? " · " + t("ended") : "")),
+        el("div", { class: "side-prev" }, room ? (preview(room.messages) || t("noMessages")) : t(hint))),
       unread ? el("span", { class: "badge" }, unread) : null));
   }
   const last = (f) => f.messages?.length ? ms(f.messages[f.messages.length - 1].time) : 0;
@@ -433,8 +689,8 @@ function renderSidebar() {
     .filter((f) => f.online || friendUnread(f) || f.messages?.length)
     .sort((a, b) => (friendUnread(b) - friendUnread(a)) || (last(b) - last(a)) || (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
   const onlineCount = (state.chat?.friends || []).filter((f) => f.online).length;
-  items.push(el("div", { class: "side-label" }, "FRIENDS · " + onlineCount + " ONLINE"));
-  if (!friends.length) items.push(el("div", { class: "side-prev", style: "padding: 4px 8px" }, state.chat ? "No friends online." : "Loading…"));
+  items.push(el("div", { class: "side-label" }, t("friendsOnline", { n: onlineCount })));
+  if (!friends.length) items.push(el("div", { class: "side-prev", style: "padding: 4px 8px" }, state.chat ? t("noFriendsOnline") : t("loading")));
   for (const f of friends) {
     items.push(el("button", {
       class: "side-item", type: "button",
@@ -443,13 +699,13 @@ function renderSidebar() {
     },
       el("span", { class: "dot" + (f.online ? " ok" : "") }),
       el("span", { class: "who" },
-        el("div", { class: "side-name" }, f.name || "Friend"),
-        el("div", { class: "side-prev" }, preview(f.messages) || (f.online ? "Online" : "Offline"))),
+        el("div", { class: "side-name" }, f.name || t("friend")),
+        el("div", { class: "side-prev" }, preview(f.messages) || t(f.online ? "online" : "offline"))),
       friendUnread(f) ? el("span", { class: "badge" }, friendUnread(f)) : null));
   }
   items.push(el("button", { class: "side-item", type: "button", onclick: () => select("friends") },
     el("span", { class: "room-icon", "aria-hidden": "true" }, "…"),
-    el("span", { class: "who" }, el("div", { class: "side-name" }, "All friends"))));
+    el("span", { class: "who" }, el("div", { class: "side-name" }, t("allFriends")))));
   list.replaceChildren(...items);
   list.scrollTop = top;
 }
@@ -467,14 +723,15 @@ let lastThreadKey = "";
 /** All chat tags each sender Ally or Enemy, like the desktop app. */
 function thread(messages, tagSides) {
   const box = el("div", { class: "thread", id: "thread" });
-  if (!messages.length) box.append(el("div", { class: "empty" }, el("strong", {}, "No messages yet"), "Say something."));
+  if (!messages.length) box.append(el("div", { class: "empty" }, el("strong", {}, t("noMessages")), t("saySomething")));
   let prev = null;
   for (const m of messages) {
-    const cont = prev && prev.from === m.from && prev.you === m.you && ms(m.time) - ms(prev.time) < 120000;
+    const cont = prev && senderName(prev) === senderName(m) && prev.side === m.side && ms(m.time) - ms(prev.time) < 120000;
     const tag = tagSides && !m.you && (m.side === "ally" || m.side === "enemy")
-      ? el("span", { class: "side " + m.side }, m.side === "ally" ? "Ally" : "Enemy") : null;
+      ? el("span", { class: "side " + m.side }, t(m.side)) : null;
     box.append(el("div", { class: "msg" + (m.you ? " you" : "") + (cont ? " cont" : "") },
-      el("div", { class: "meta" }, tag, (m.you ? "You" : (m.from || "?")) + (clock(m.time) ? " · " + clock(m.time) : "")),
+      // A nameless player's tag already says who they are: "Enemy · 12:18", not "Enemy Enemy".
+      el("div", { class: "meta" }, tag, [tag && !m.from ? "" : senderName(m), clock(m.time)].filter(Boolean).join(" · ")),
       el("div", { class: "bubble" }, m.text || "")));
     prev = m;
   }
@@ -483,11 +740,11 @@ function thread(messages, tagSides) {
 
 function composer(target, disabledReason) {
   const input = el("input", {
-    id: "draft", placeholder: disabledReason || "Message", maxlength: 1000, autocomplete: "off",
+    id: "draft", placeholder: disabledReason || t("message"), maxlength: 1000, autocomplete: "off",
     enterkeyhint: "send", disabled: !!disabledReason, value: state.drafts[target.key] || "",
     oninput: (e) => { state.drafts[target.key] = e.target.value; },
   });
-  const btn = el("button", { type: "submit", disabled: !!disabledReason }, "Send");
+  const btn = el("button", { type: "submit", disabled: !!disabledReason }, t("send"));
   return el("form", {
     class: "composer",
     onsubmit: async (e) => {
@@ -500,8 +757,8 @@ function composer(target, disabledReason) {
           state.drafts[target.key] = ""; input.value = ""; pollChat();
           if (target.body.channel === "friend") loadWhisper(target.body.puuid, false);
         }
-        else toast(reply.error || "Not sent.", true);
-      } catch (err) { if (err.message !== "unpaired") toast("Not sent: can't reach ValoUtils.", true); }
+        else toast(reply.error || t("notSent"), true);
+      } catch (err) { if (err.message !== "unpaired") toast(t("notSentOffline"), true); }
       finally { btn.disabled = false; input.focus(); }
     },
   }, input, btn);
@@ -531,12 +788,11 @@ function render() {
   main.replaceChildren();
 
   if (!token) {
-    main.append(el("div", { class: "empty" }, el("strong", {}, "Not paired"),
-      "Open ValoUtils on your PC → Settings → Remote chat, and scan the QR code with this phone."));
+    main.append(el("div", { class: "empty" }, el("strong", {}, t("notPaired")), t("pairHelp")));
     return;
   }
   if (state.error) main.append(el("div", { class: "notice bad" }, state.error));
-  if (!state.chat) { main.append(el("div", { class: "empty" }, "Loading…")); return; }
+  if (!state.chat) { main.append(el("div", { class: "empty" }, t("loading"))); return; }
 
   let key = state.tab;
   if (state.tab === "friends" && !state.friend) {
@@ -547,21 +803,20 @@ function render() {
     key = "dm:" + f.puuid;
     markSeen(key, f.messages);
     main.append(el("div", { class: "back" },
-      el("button", { class: "icon-btn", type: "button", onclick: () => { state.friend = null; render(); } }, "‹ Back"),
+      el("button", { class: "icon-btn", type: "button", onclick: () => { state.friend = null; render(); } }, t("back")),
       el("span", { class: "dot" + (f.online ? " ok" : "") }),
-      el("strong", {}, f.name || "Friend")));
+      el("strong", {}, f.name || t("friend"))));
     main.append(thread(dmMessages(f)));
     main.append(composer({ key, body: { channel: "friend", puuid: f.puuid } }));
   } else {
     const room = state.chat.rooms?.[state.tab];
-    const names = { party: "party", team: "team", all: "all" };
     if (!room) {
-      main.append(el("div", { class: "empty" }, el("strong", {}, "No " + names[state.tab] + " chat"),
-        state.tab === "party" ? "Open VALORANT on the PC to join party chat." : "This room exists during agent select or a match."));
+      main.append(el("div", { class: "empty" }, el("strong", {}, t("noRoom_" + state.tab)),
+        t(state.tab === "party" ? "roomPartyHelp" : "roomMatchHelp")));
     } else {
       markSeen(state.tab, room.messages);
       main.append(thread(room.messages, state.tab === "all"));
-      main.append(composer({ key, body: { channel: state.tab } }, room.ended ? "Match ended — read only" : ""));
+      main.append(composer({ key, body: { channel: state.tab } }, room.ended ? t("matchEnded") : ""));
     }
   }
   const box = $("thread");
@@ -596,7 +851,7 @@ function patch(old, nearBottom, prevTop) {
 
 function renderFriends(main) {
   main.append(el("div", { class: "search" }, el("input", {
-    id: "search", type: "search", placeholder: "Search friends", value: state.search,
+    id: "search", type: "search", placeholder: t("searchFriends"), value: state.search,
     oninput: (e) => { state.search = e.target.value; render(); },
   })));
   main.append(friendRows());
@@ -609,14 +864,14 @@ function friendRows() {
     .filter((f) => !q || (f.name || "").toLowerCase().includes(q))
     .sort((a, b) => (friendUnread(b) - friendUnread(a)) || (last(b) - last(a)) || (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
   const box = el("div", { class: "list", id: "friendList" });
-  if (!list.length) box.append(el("div", { class: "empty" }, q ? "No friends match." : "No friends to show."));
+  if (!list.length) box.append(el("div", { class: "empty" }, t(q ? "noFriendsMatch" : "noFriendsToShow")));
   for (const f of list) {
     const lm = f.messages?.[f.messages.length - 1];
     box.append(el("button", { class: "friend", type: "button", onclick: () => select("friends", f.puuid) },
       el("span", { class: "dot" + (f.online ? " ok" : "") }),
       el("span", { class: "who" },
-        el("div", { class: "name" }, f.name || "Friend"),
-        el("div", { class: "last" }, lm ? (lm.you ? "You: " : "") + (lm.text || "") : (f.online ? "Online" : "Offline"))),
+        el("div", { class: "name" }, f.name || t("friend")),
+        el("div", { class: "last" }, lm ? (lm.you ? t("you") + ": " : "") + (lm.text || "") : t(f.online ? "online" : "offline"))),
       friendUnread(f) ? el("span", { class: "badge" }, friendUnread(f)) : null));
   }
   return box;
@@ -632,12 +887,12 @@ async function partyAction(action, extra, button) {
   if (button) button.disabled = true;
   try {
     const reply = await api("/api/party", Object.assign({ action }, extra || {}));
-    if (!reply.success) { toast(reply.error || "That didn't work.", true); return; }
+    if (!reply.success) { toast(reply.error || t("failed"), true); return; }
     if (reply.inviteCode) state.code = reply.inviteCode;
     if (action === "disable_code") state.code = null;
-    toast(reply.inviteCode ? "Party code " + reply.inviteCode : (reply.message || "Done."));
+    toast(reply.inviteCode ? t("partyCodeIs", { code: reply.inviteCode }) : (reply.message || t("done")));
     pollParty(); pollChat();
-  } catch (e) { if (e.message !== "unpaired") toast("Can't reach ValoUtils.", true); }
+  } catch (e) { if (e.message !== "unpaired") toast(t("reachShort"), true); }
   finally { if (button) button.disabled = false; }
 }
 
@@ -649,44 +904,44 @@ function renderSheet() {
   const keepJoin = $("joinCode")?.value || "";
   sheet.replaceChildren(el("div", { class: "grab" }));
   if (!p) {
-    sheet.append(el("h2", {}, "Party"), el("p", { class: "sub" }, state.partyError || "Loading…"));
+    sheet.append(el("h2", {}, t("party")), el("p", { class: "sub" }, state.partyError || t("loading")));
   } else {
-    sheet.append(el("h2", {}, p.searching ? "Searching for a match" : "Party"),
-      el("p", { class: "sub" }, [p.queue, p.accessibility === "OPEN" ? "Open party" : "Closed party"].filter(Boolean).join(" · ")));
+    sheet.append(el("h2", {}, p.searching ? t("searchingMatch") : t("party")),
+      el("p", { class: "sub" }, [p.queue, t(p.accessibility === "OPEN" ? "openParty" : "closedParty")].filter(Boolean).join(" · ")));
     sheet.append(el("div", { class: "members" }, (p.members || []).map((m) => el("div", { class: "member" },
-      el("span", { class: "n" }, m.riotId || "Player"),
-      m.isYou ? el("span", { class: "tag" }, "YOU") : null,
-      m.isOwner ? el("span", { class: "tag" }, "LEADER") : null,
+      el("span", { class: "n" }, m.riotId || t("player")),
+      m.isYou ? el("span", { class: "tag" }, t("youTag")) : null,
+      m.isOwner ? el("span", { class: "tag" }, t("leader")) : null,
       el("span", { class: "r" }, m.rank || "")))));
     const queues = Array.isArray(p.eligibleQueues) ? p.eligibleQueues : [];
-    const select = el("select", { "aria-label": "Queue", disabled: p.searching || !queues.length,
+    const select = el("select", { "aria-label": t("queue"), disabled: p.searching || !queues.length,
       onchange: (e) => partyAction("change_queue", { queue: e.target.value }) },
       (queues.length ? queues : [p.queue || ""]).map((q) => el("option", { value: q, selected: String(q).toLowerCase() === String(p.queue || "").toLowerCase() }, q)));
     const queueBtn = el("button", { class: "primary", type: "button",
       onclick: (e) => partyAction(p.searching ? "stop_queue" : "start_queue", null, e.currentTarget) },
-      p.searching ? "Stop queue" : "Start queue");
+      t(p.searching ? "stopQueue" : "startQueue"));
     sheet.append(el("div", { class: "row" }, select, queueBtn));
   }
-  sheet.append(el("div", { class: "section-label" }, "Party code"));
+  sheet.append(el("div", { class: "section-label" }, t("partyCode")));
   if (state.code) {
     sheet.append(el("div", { class: "code-box" }, el("b", {}, state.code),
       el("button", { class: "icon-btn", type: "button", onclick: () => {
-        navigator.clipboard?.writeText(state.code).then(() => toast("Copied."), () => toast("Copy isn't available here.", true));
-      } }, "Copy")));
+        navigator.clipboard?.writeText(state.code).then(() => toast(t("copied")), () => toast(t("copyUnavailable"), true));
+      } }, t("copy"))));
   }
   sheet.append(el("div", { class: "row" },
-    el("button", { class: "secondary", type: "button", onclick: (e) => partyAction("create_code", null, e.currentTarget) }, state.code ? "New code" : "Create code"),
-    el("button", { class: "secondary", type: "button", onclick: (e) => partyAction("disable_code", null, e.currentTarget) }, "Turn off code")));
-  const join = el("input", { id: "joinCode", placeholder: "Code or party link", autocomplete: "off", autocapitalize: "characters", value: keepJoin });
+    el("button", { class: "secondary", type: "button", onclick: (e) => partyAction("create_code", null, e.currentTarget) }, t(state.code ? "newCode" : "createCode")),
+    el("button", { class: "secondary", type: "button", onclick: (e) => partyAction("disable_code", null, e.currentTarget) }, t("turnOffCode"))));
+  const join = el("input", { id: "joinCode", placeholder: t("codePlaceholder"), autocomplete: "off", autocapitalize: "characters", value: keepJoin });
   sheet.append(el("div", { class: "row" }, join,
     el("button", { class: "secondary", type: "button", onclick: (e) => {
-      const code = join.value.trim(); if (!code) return toast("Enter a party code.", true);
+      const code = join.value.trim(); if (!code) return toast(t("enterCode"), true);
       partyAction("join_code", { code }, e.currentTarget);
-    } }, "Join")));
+    } }, t("join"))));
   if (p) {
     sheet.append(el("div", { class: "row" }, el("button", { class: "secondary danger", type: "button", onclick: (e) => {
-      if (confirm("Leave the party?")) partyAction("leave_party", null, e.currentTarget);
-    } }, "Leave party")));
+      if (confirm(t("leaveConfirm"))) partyAction("leave_party", null, e.currentTarget);
+    } }, t("leaveParty"))));
   }
 }
 
@@ -707,6 +962,7 @@ window.addEventListener("hashchange", () => {
   pollParty();
 });
 
+applyStatic();
 render();
 pollChat();
 pollParty();
