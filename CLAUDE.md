@@ -887,6 +887,10 @@ last 50 whisper lines), `POST /api/whisper` (`puuid`, `read`: friend-only `chat_
 `mcp::send_chat`, or `friend` + `puuid`, sent only to a friends-list `pid`),
 `GET/POST /api/party` (`mcp::party_snapshot`; start/stop/change queue, leave,
 create/disable/join party code through the existing MCP/riot_chat helpers).
+Room lines carry `side` ("ally"/"enemy") from the Live Game snapshot roster
+(`match_roster`, by sender PUUID, like the desktop `chatSenderSide`); All chat
+shows them as Ally/Enemy tags. A sender Riot names only by PUUID is shown by Riot
+ID from the roster, else their agent (hidden names), else "Unknown player".
 Only loopback, private LAN, link-local and Tailscale `100.64.0.0/10` (plus IPv6
 ULA/link-local) peers are answered; foreign `Origin`s are refused; every API call
 needs `Authorization: Bearer <remoteToken>`. The QR URL is

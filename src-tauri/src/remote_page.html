@@ -73,6 +73,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 }
 .msg.you .bubble { background: var(--bubble-you); color: var(--bubble-you-text); border-radius: 14px; border-top-right-radius: 4px; }
 .msg.cont .meta { display: none; }
+.side { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 15px; letter-spacing: .02em; }
+.side.ally { color: #7dd3fc; background: rgba(56,189,248,.14); }
+.side.enemy { color: var(--neg); background: rgba(248,113,113,.14); }
 .empty { margin: auto; text-align: center; color: var(--muted); padding: 24px; max-width: 320px; font-size: 14px; }
 .empty strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
 .notice { margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: var(--control); color: var(--text-2); }
@@ -461,14 +464,17 @@ $("sideParty").onclick = () => { openDrawer(false); openSheet(true); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { openDrawer(false); openSheet(false); } });
 
 let lastThreadKey = "";
-function thread(messages) {
+/** All chat tags each sender Ally or Enemy, like the desktop app. */
+function thread(messages, tagSides) {
   const box = el("div", { class: "thread", id: "thread" });
   if (!messages.length) box.append(el("div", { class: "empty" }, el("strong", {}, "No messages yet"), "Say something."));
   let prev = null;
   for (const m of messages) {
     const cont = prev && prev.from === m.from && prev.you === m.you && ms(m.time) - ms(prev.time) < 120000;
+    const tag = tagSides && !m.you && (m.side === "ally" || m.side === "enemy")
+      ? el("span", { class: "side " + m.side }, m.side === "ally" ? "Ally" : "Enemy") : null;
     box.append(el("div", { class: "msg" + (m.you ? " you" : "") + (cont ? " cont" : "") },
-      el("div", { class: "meta" }, (m.you ? "You" : (m.from || "?")) + (clock(m.time) ? " · " + clock(m.time) : "")),
+      el("div", { class: "meta" }, tag, (m.you ? "You" : (m.from || "?")) + (clock(m.time) ? " · " + clock(m.time) : "")),
       el("div", { class: "bubble" }, m.text || "")));
     prev = m;
   }
@@ -544,7 +550,7 @@ function render() {
       el("button", { class: "icon-btn", type: "button", onclick: () => { state.friend = null; render(); } }, "‹ Back"),
       el("span", { class: "dot" + (f.online ? " ok" : "") }),
       el("strong", {}, f.name || "Friend")));
-    main.append(thread(dmMessages(f), key));
+    main.append(thread(dmMessages(f)));
     main.append(composer({ key, body: { channel: "friend", puuid: f.puuid } }));
   } else {
     const room = state.chat.rooms?.[state.tab];
@@ -554,7 +560,7 @@ function render() {
         state.tab === "party" ? "Open VALORANT on the PC to join party chat." : "This room exists during agent select or a match."));
     } else {
       markSeen(state.tab, room.messages);
-      main.append(thread(room.messages, key));
+      main.append(thread(room.messages, state.tab === "all"));
       main.append(composer({ key, body: { channel: state.tab } }, room.ended ? "Match ended — read only" : ""));
     }
   }
@@ -583,7 +589,7 @@ function patch(old, nearBottom, prevTop) {
     markSeen(state.tab, room.messages);
     messages = room.messages;
   }
-  old.replaceChildren(...thread(messages).childNodes);
+  old.replaceChildren(...thread(messages, state.tab === "all").childNodes);
   old.scrollTop = nearBottom ? old.scrollHeight : prevTop;
   return true;
 }

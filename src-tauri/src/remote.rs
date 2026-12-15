@@ -20,6 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -293,7 +294,8 @@ async fn cached_chat(app: &AppHandle) -> Value {
     let reply = crate::commands::chat::chat_get(app.clone(), app.state::<RiotState>())
         .await
         .unwrap_or(Value::Null);
-    let view = chat_view(&reply);
+    let roster = match_roster(app).await;
+    let view = chat_view(&reply, &roster);
     *cache = Some((Instant::now(), view.clone()));
     view
 }
@@ -457,7 +459,7 @@ fn whisper_lines(reply: &Value) -> Vec<Value> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(message_line)
+        .map(|message| message_line(message, &Roster::new()))
         .collect();
     lines.sort_by_key(line_time);
     let start = lines.len().saturating_sub(DM_HISTORY_LINES);
@@ -528,12 +530,83 @@ fn track(app: &AppHandle, event: &str, props: Value) {
 // ---------------------------------------------------------------------------
 // Chat view
 
-/// One normalized chat message as the page draws it.
-fn message_line(message: &Value) -> Value {
+/// A player of the current match: on your team or not, and the name to show.
+#[derive(Debug, Clone, PartialEq)]
+struct RosterPlayer {
+    ally: bool,
+    /// Riot ID, or their agent when they hide their name from you.
+    label: String,
+}
+
+/// Players of the current agent select or match by lowercase PUUID.
+type Roster = HashMap<String, RosterPlayer>;
+
+/// The Live Game snapshot's roster, like the desktop Chat's Ally/Enemy tags
+/// (`chatSenderSide`). Empty outside agent select and a match.
+async fn match_roster(app: &AppHandle) -> Roster {
+    let Some(snapshot) = app.state::<crate::commands::live::LiveCache>().recent_snapshot() else {
+        return Roster::new();
+    };
+    if !matches!(snapshot.get("state").and_then(Value::as_str), Some("pregame" | "coregame")) {
+        return Roster::new();
+    }
+    let (agents, _) = crate::commands::bot_template::content_names().await;
+    roster_from_snapshot(&snapshot, &agents)
+}
+
+fn roster_from_snapshot(snapshot: &Value, agents: &HashMap<String, String>) -> Roster {
+    let players: Vec<&Value> = snapshot.get("players").and_then(Value::as_array).into_iter().flatten().collect();
+    let text = |player: &Value, key: &str| player.get(key).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    let flag = |player: &Value, key: &str| player.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let Some(own_team) = players.iter().find(|player| flag(player, "isSelf")).map(|player| text(player, "teamId")) else {
+        return Roster::new();
+    };
+    if own_team.is_empty() {
+        return Roster::new();
+    }
+    players
+        .iter()
+        .filter_map(|player| {
+            let puuid = id_root(&text(player, "puuid"));
+            let team = text(player, "teamId");
+            if puuid.is_empty() || team.is_empty() {
+                return None;
+            }
+            let hidden = flag(player, "incognito") && !flag(player, "inMyParty");
+            let (game, tag) = (text(player, "gameName"), text(player, "tagLine"));
+            let agent = agents.get(&text(player, "characterId").to_ascii_lowercase()).cloned().unwrap_or_default();
+            let label = match (hidden || game.is_empty(), tag.is_empty()) {
+                (true, _) => agent,
+                (false, true) => game,
+                (false, false) => format!("{game}#{tag}"),
+            };
+            Some((puuid, RosterPlayer { ally: team == own_team, label }))
+        })
+        .collect()
+}
+
+/// One normalized chat message as the page draws it, with `side` ("ally" or
+/// "enemy") when the sender is in the current match. A sender Riot only gives
+/// as a PUUID is named by their agent, else by their side.
+fn message_line(message: &Value, roster: &Roster) -> Value {
+    let you = message.get("isSelf").and_then(Value::as_bool).unwrap_or(false);
+    let player = (!you)
+        .then(|| roster.get(&id_root(message.get("sender").and_then(Value::as_str).unwrap_or_default())))
+        .flatten();
+    let name = message.get("senderName").and_then(Value::as_str).unwrap_or_default().trim();
+    let named = !name.is_empty() && !crate::commands::chat::looks_like_puuid(name);
+    let from = match player {
+        _ if named => name.to_string(),
+        Some(player) if !player.label.is_empty() => player.label.clone(),
+        Some(player) => (if player.ally { "Ally" } else { "Enemy" }).to_string(),
+        None if you => name.to_string(),
+        None => "Unknown player".to_string(),
+    };
     json!({
         "id": message.get("id"),
-        "from": message.get("senderName"),
-        "you": message.get("isSelf").and_then(Value::as_bool).unwrap_or(false),
+        "from": from,
+        "side": player.map(|player| if player.ally { "ally" } else { "enemy" }),
+        "you": you,
         "text": message.get("body"),
         "time": message.get("timestamp"),
     })
@@ -545,7 +618,7 @@ fn id_root(id: &str) -> String {
 
 /// Reduces a `chat_get` reply to what the phone page shows: the three rooms
 /// with their recent lines, and friends with any whisper lines.
-pub(crate) fn chat_view(reply: &Value) -> Value {
+fn chat_view(reply: &Value, roster: &Roster) -> Value {
     if reply.get("success") != Some(&json!(true)) {
         return json!({
             "success": false,
@@ -560,7 +633,7 @@ pub(crate) fn chat_view(reply: &Value) -> Value {
         let all: Vec<Value> = messages
             .iter()
             .filter(|m| m.get("conversationId").and_then(Value::as_str).is_some_and(|cid| id_root(cid) == root))
-            .map(|m| message_line(m))
+            .map(|m| message_line(m, roster))
             .collect();
         let start = all.len().saturating_sub(limit);
         all[start..].to_vec()
@@ -672,7 +745,7 @@ mod tests {
             ],
             "friends": [{ "puuid": "FRIEND", "displayName": "Duo#NA1", "isOnline": true, "status": "chat" }]
         });
-        let view = chat_view(&reply);
+        let view = chat_view(&reply, &Roster::new());
         assert_eq!(view["rooms"]["party"]["messages"][0]["text"], "hi");
         assert_eq!(view["rooms"]["party"]["messages"][0]["you"], true);
         assert_eq!(view["rooms"]["team"]["ended"], true);
@@ -684,8 +757,36 @@ mod tests {
     }
 
     #[test]
+    fn match_lines_say_ally_or_enemy_and_never_show_a_puuid() {
+        let enemy = "40c98c1e-0ca6-5705-b9ee-27f954d2a926";
+        let snapshot = json!({ "state": "coregame", "players": [
+            { "puuid": "ME", "teamId": "Blue", "isSelf": true, "gameName": "Me", "tagLine": "1" },
+            { "puuid": "mate", "teamId": "Blue", "gameName": "Mate", "tagLine": "NA1", "characterId": "a1" },
+            { "puuid": enemy, "teamId": "Red", "gameName": "Hidden", "tagLine": "X", "incognito": true, "characterId": "C2" },
+            { "puuid": "ghost", "teamId": "Red", "gameName": "GhostLeone", "tagLine": "oguri" }
+        ]});
+        let agents = HashMap::from([("a1".to_string(), "Sova".to_string()), ("c2".to_string(), "Clove".to_string())]);
+        let roster = roster_from_snapshot(&snapshot, &agents);
+        let line = |sender: &str, name: &str| {
+            message_line(&json!({ "sender": format!("{sender}@ares-coregame.na1.pvp.net"), "senderName": name, "body": "x" }), &roster)
+        };
+        let hidden = line(enemy, enemy);
+        assert_eq!((hidden["from"].as_str(), hidden["side"].as_str()), (Some("Clove"), Some("enemy")));
+        let ghost = line("ghost", "GhostLeone#oguri");
+        assert_eq!((ghost["from"].as_str(), ghost["side"].as_str()), (Some("GhostLeone#oguri"), Some("enemy")));
+        assert_eq!(line("MATE", "Mate#NA1")["side"], "ally");
+        // Outside the roster: no side, and still no raw PUUID.
+        let stranger = message_line(&json!({ "sender": "11111111-2222-3333-4444-555555555555", "senderName": "11111111-2222-3333-4444-555555555555" }), &roster);
+        assert_eq!((stranger["from"].as_str(), stranger["side"].as_str()), (Some("Unknown player"), None));
+        let mine = message_line(&json!({ "sender": "me", "senderName": "Me#1", "isSelf": true }), &roster);
+        assert_eq!(mine["side"], Value::Null);
+        // Not in a match: no roster, so no tags.
+        assert!(roster_from_snapshot(&json!({ "players": [{ "puuid": "x", "teamId": "Blue" }] }), &agents).is_empty());
+    }
+
+    #[test]
     fn chat_view_passes_failures_through() {
-        let view = chat_view(&json!({ "success": false, "code": "loginRequired", "error": "Sign in" }));
+        let view = chat_view(&json!({ "success": false, "code": "loginRequired", "error": "Sign in" }), &Roster::new());
         assert_eq!(view["success"], false);
         assert_eq!(view["code"], "loginRequired");
     }
