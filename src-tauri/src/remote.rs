@@ -44,6 +44,10 @@ const MAX_MESSAGE_CHARS: usize = 1000;
 const MAX_BODY_BYTES: usize = 8 * 1024;
 
 const PAGE: &str = include_str!("remote_page.html");
+/// The desktop app's fonts (SIL Open Font License, see `remote_fonts/`), latin
+/// subset, served from here so the page needs no internet access.
+const ARCHIVO: &[u8] = include_bytes!("remote_fonts/archivo-latin.woff2");
+const CHIVO_MONO: &[u8] = include_bytes!("remote_fonts/chivo-mono-latin.woff2");
 
 struct Server {
     port: Option<u16>,
@@ -111,6 +115,8 @@ pub async fn start(app: &AppHandle) -> Result<u16, String> {
     }
     let router = Router::new()
         .route("/", get(page))
+        .route("/fonts/archivo.woff2", get(|peer: ConnectInfo<SocketAddr>| font(peer, ARCHIVO)))
+        .route("/fonts/chivo-mono.woff2", get(|peer: ConnectInfo<SocketAddr>| font(peer, CHIVO_MONO)))
         .route("/api/state", get(chat_state))
         .route("/api/party", get(party_state).post(party_command))
         .route("/api/send", post(send))
@@ -264,6 +270,20 @@ fn body_json(body: &Bytes) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+async fn font(ConnectInfo(peer): ConnectInfo<SocketAddr>, bytes: &'static [u8]) -> Response {
+    if !allowed_peer(peer.ip()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    (
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
 /// The desktop app's language (`appLanguage`, Settings → General), as one of
 /// the page's languages; English otherwise.
 fn page_language(app: &AppHandle) -> &'static str {
@@ -288,7 +308,7 @@ async fn page(State(app): State<AppHandle>, ConnectInfo(peer): ConnectInfo<Socke
             (header::X_FRAME_OPTIONS, "DENY"),
             (
                 header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'",
             ),
         ],
         page,

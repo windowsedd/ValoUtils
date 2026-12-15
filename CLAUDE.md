@@ -881,7 +881,10 @@ instructions ask agents to lead with the answer and never paste JSON.
 Settings → Remote chat (`remoteEnabled`, default false) starts `src-tauri/src/remote.rs`:
 an axum server on `0.0.0.0`, port 47824 first (saved as `remotePort`). It serves a
 self-contained phone page (`src-tauri/src/remote_page.html`, chats sidebar: a fixed column from 760px, a ☰ drawer below; no CDN, DOM built with
-`textContent`) at `/` and a JSON API: `GET /api/state` (Party/Team/All rooms with
+`textContent`; dark only, styled like the desktop Chat with the app's `index.css`
+tokens, segmented channel tabs with live dots, bordered bubbles (yours accent-tinted),
+the paper-plane composer, and Archivo / Chivo Mono served from the binary at
+`/fonts/*.woff2` (`remote_fonts/`, latin subset, SIL OFL; CSP `font-src 'self'`)) at `/` and a JSON API: `GET /api/state` (Party/Team/All rooms with
 their last 100 lines, `ended` rooms read-only, friends with unread counts and the
 last 50 whisper lines), `POST /api/whisper` (`puuid`, `read`: friend-only `chat_history` + `chat_mark_read`, merged with the summary lines), `POST /api/send` (`channel` party|team|all through
 `mcp::send_chat`, or `friend` + `puuid`, sent only to a friends-list `pid`),
