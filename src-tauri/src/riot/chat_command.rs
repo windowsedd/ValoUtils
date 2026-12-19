@@ -481,15 +481,14 @@ pub fn is_builtin_command(body: &str) -> bool {
 }
 
 /// Built-in command names, so a whisper to the bot can leave out the prefix.
-const BUILTIN_NAMES: [&str; 15] = [
+const BUILTIN_NAMES: [&str; 14] = [
     "send", "tran", "translate", "dodge", "ascii", "ai", "ask", "party", "code", "who", "rr",
-    "last", "met", "help", "bs",
+    "last", "met", "help",
 ];
 
 /// A bot whisper (or the in-app bot chat) as a command line: there the prefix is
 /// optional, so "who" or "tran 3" runs as "/who" or "/tran 3". Lines with a
-/// prefix, and lines that don't start with a built-in name, are unchanged,
-/// except an answer ("2", "en") to a pending `/rage` "Which one?".
+/// prefix, and lines that don't start with a built-in name, are unchanged.
 /// Room chat never goes through this, so plain words there stay chat.
 pub fn dm_command_line(body: &str) -> String {
     let trimmed = body.trim();
@@ -499,9 +498,6 @@ pub fn dm_command_line(body: &str) -> String {
     let first = trimmed.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
     if BUILTIN_NAMES.contains(&first.as_str()) {
         format!("/{trimmed}")
-    } else if let Some(answer) = crate::commands::rage::answer_line(trimmed) {
-        // "2" or "en" answering the bot's "Which one?" from /rage.
-        answer
     } else {
         trimmed.to_string()
     }
@@ -551,17 +547,6 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
     (&["dodge"], &["/dodge", "Leaves agent select. Only runs when whispered to me."]),
     (&["party"], &["/party join <code or link>   /party leave", "Joins a party by invite code, or leaves your party."]),
     (&["code"], &["/code create", "Creates your party's invite code and link, sent only to you."]),
-    (&["rage"], &[
-        "/rage <name or agent>   /rage off <name>   /rage",
-        "Roasts someone raging with their recent K/D (or your calm reply),",
-        "then answers them up to 2 more times (60 s apart) and tells you.",
-        "Two Cloves? I ask which one: reply 2 or en. Or say it: /rage en clove",
-    ]),
-    (&["bs"], &[
-        "/bs <name or agent>   /bs en clove",
-        "Roasts a toxic player once with their recent K/D: Team chat for an",
-        "ally, All chat for an enemy. Bot page: generator or AI.",
-    ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",
         "Sets how friends see you. $enable / $disable turn the masking on or off.",
@@ -574,10 +559,8 @@ const HELP_OVERVIEW: &[&str] = &[
     "Match: /who /met /rr /last /tran",
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
-    "Rage: /rage <name or agent> keeps answering a raging player",
-    "Roast: /bs <name or agent> roasts a toxic player with their K/D",
     "Presence: $online $offline $mobile $status",
-    "In party/team/all chat: /tran /who /met /rr /last /rage /bs /help and $.",
+    "In party/team/all chat: /tran /who /met /rr /last /help and $ commands.",
     "Details: /help <command>, e.g. /help tran",
 ];
 
@@ -606,19 +589,9 @@ pub enum QuickCommand {
     Rr,
     Last,
     Met,
-    /// `/rage <player>`, `/rage off <player>`, `/rage` (list): see `commands::rage`.
-    Rage(String),
-    /// `/bs <player>`: posts one roast at them; see `commands::rage::bs_command`.
-    Bs(String),
 }
 
 pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
-    if let Some(rest) = command_rest(input, "rage") {
-        return Some(QuickCommand::Rage(rest.to_string()));
-    }
-    if let Some(rest) = command_rest(input, "bs") {
-        return Some(QuickCommand::Bs(rest.to_string()));
-    }
     [
         ("who", QuickCommand::Who),
         ("rr", QuickCommand::Rr),
@@ -633,7 +606,7 @@ pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
 /// Bot DM sent when a command is typed in a group room instead of whispered.
 pub fn group_command_hint(body: &str) -> String {
     format!(
-        "Commands only run when you whisper them to me, not in party, pregame, team or all chat (/tran /who /rr /last /met /rage /bs do). Not sent: {}",
+        "Commands only run when you whisper them to me, not in party, pregame, team or all chat (/tran /who /rr /last /met do). Not sent: {}",
         body.trim()
     )
 }
@@ -1735,10 +1708,4 @@ mod tests {
         assert!(is_skippable_history_line(".ai all gg") && is_skippable_history_line(".ask hi"));
     }
 
-    #[test]
-    fn bs_names_a_player() {
-        assert_eq!(parse_quick_command("/bs en clove"), Some(QuickCommand::Bs("en clove".into())));
-        assert_eq!(parse_quick_command(".bs"), Some(QuickCommand::Bs(String::new())));
-        assert_eq!(dm_command_line("bs reyna"), "/bs reyna");
-    }
 }

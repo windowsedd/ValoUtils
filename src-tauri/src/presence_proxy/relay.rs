@@ -872,7 +872,7 @@ fn outgoing_group_presence_command(stanza: &str) -> Option<String> {
         .then(|| body.to_string())
 }
 
-/// Runs `.who`, `.rr`, `.last`, `/rage` or `/bs` typed in a group room and whispers each line
+/// Runs `.who`, `.rr`, `.last` or `.met` typed in a group room and whispers each line
 /// from the Dummy Bot. Spawned so it never holds up the relay loop.
 fn run_room_quick(command: crate::riot::chat_command::QuickCommand) {
     tauri::async_runtime::spawn(async move {

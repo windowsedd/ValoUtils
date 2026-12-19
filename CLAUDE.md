@@ -571,55 +571,6 @@ Match analysis sends only anonymized scoreboard stats: `You`, `Ally N`, and
 `Enemy N`. Never send other players' Riot IDs, PUUIDs, or party IDs in match
 analysis. Results stay in Matches state by match ID; Regenerate makes a new call.
 
-### Rage replies
-
-`/rage <name or agent>` (`QuickCommand::Rage`, `commands/rage.rs`) runs like the
-other quick commands: whispered to the bot, typed in the composer, or typed in a
-room (swallowed, answered privately). It matches a player of the current Live Game
-snapshot by Riot ID, name start or agent, optionally with a team word before or
-after it (`al`/`ally`, `en`/`enemy`: `/rage en clove`, since both teams can play
-the same agent; never you). Several matches ask a numbered "Which one?" and keep
-the choices for 60 s (`ANSWER_WINDOW`): a bare `2`, `en` or name whispered to the
-bot or typed on the Bot page answers it (`dm_command_line` → `rage::answer_line`);
-the Chat box needs `/rage 2` (`composer_lines` says so). It then posts the reply from `rageReply` (Bot page → Built-in commands; `{name}`,
-`{agent}`; default "gg, let's focus next round") once via `riot_chat::post_to_room`
-(Team/Pregame for a teammate, All for an enemy; no All chat in agent select), and
-marks them for this match. The chat forwarder in `chat.rs` calls
-`rage::on_room_message` for each relay/XMPP line: a marked player's Team/All line
-gets the reply again, at most 3 replies per match and 60 s apart, and a Dummy Bot
-heads-up (`send_bot_direct`, 20 s apart) quoting their line. `/rage` lists marks,
-`/rage off [name]` clears them; marks reset when the match id changes. Nothing is
-detected automatically and the REST-only path (no relay) gets no auto-replies.
-`rageStyle` (Bot page switch Roast / Calm; unset means "roast") picks the reply:
-Roast uses `roast::line` (see Roasts) for the first reply and every auto-reply;
-Calm uses the reply below.
-In Calm style, `rageReplyMode` "ai" (switch Fixed reply / AI-written) has the Settings →
-AI provider write each reply from `rageAiPrompt` (default `DEFAULT_AI_PROMPT`;
-`{agent}`, `{side}` teammate/enemy, `{name}` also becomes the agent) with the
-`BOT_LINE` system prompt and `clean_ai_line`; the player's Riot ID is never sent.
-Any AI failure falls back to the fixed reply. The Bot page conversation uses
-`ChatComposer` with `useChatCommandHints` (`chat/command-hints.ts`, shared with
-Chat), so "." or "/" suggests every command, `/rage` included.
-
-### Roasts (/bs and /rage in Roast style)
-
-`/bs [al|en] <name or agent>` (`QuickCommand::Bs`, `rage::bs_command`) picks a
-player like `/rage` (team words, numbered "Which one?" whose answer is turned back
-into `/bs …` by `rage::answer_line`; `Action` remembers which command asked) and
-posts one roast via `riot_chat::post_to_room` (`rage::room_for`: Team/Pregame for a
-teammate, All for an enemy, no All chat in agent select), at most once per 5 s per
-player. `commands/roast.rs` writes the line: `roastMode` "generator" (default)
-picks a random built-in line (a low-K/D set under 1.0, a high-K/D set, a no-stats
-set; never the same pick twice in a row) plus your `roastLines` (`||`-separated),
-filled with `{name}` (Riot ID without tag, else agent), `{agent}`, `{kd}`, and
-per-match `{kills}`/`{deaths}` and `{matches}` from Live Game's recent form
-(`LiveStatsCache::cached` for the match queue; Riot has no live in-match K/D);
-lines needing stats wait until they are known. "ai" sends `roastAiPrompt`
-(default `DEFAULT_AI_PROMPT`, `{agent}`, `{side}`, `{stats}`; never a Riot ID) with
-`BOT_LINE`, falling back to the generator. Lines stay game banter: no slurs,
-nothing about real life. Bot page → Built-in commands → Roast holds the switch,
-your lines and the prompt.
-
 ### Played before & parties
 
 `commands/encounters.rs` reads your last 10 matches (one match-list request,
