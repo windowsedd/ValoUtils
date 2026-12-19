@@ -481,15 +481,14 @@ pub fn is_builtin_command(body: &str) -> bool {
 }
 
 /// Built-in command names, so a whisper to the bot can leave out the prefix.
-const BUILTIN_NAMES: [&str; 15] = [
+const BUILTIN_NAMES: [&str; 14] = [
     "send", "tran", "translate", "dodge", "ascii", "ai", "ask", "party", "code", "who", "rr",
-    "last", "met", "help", "bs",
+    "last", "met", "help",
 ];
 
 /// A bot whisper (or the in-app bot chat) as a command line: there the prefix is
 /// optional, so "who" or "tran 3" runs as "/who" or "/tran 3". Lines with a
-/// prefix, and lines that don't start with a built-in name, are unchanged,
-/// except an answer ("2", "en") to a pending `/rage` "Which one?".
+/// prefix, and lines that don't start with a built-in name, are unchanged.
 /// Room chat never goes through this, so plain words there stay chat.
 pub fn dm_command_line(body: &str) -> String {
     let trimmed = body.trim();
@@ -499,9 +498,6 @@ pub fn dm_command_line(body: &str) -> String {
     let first = trimmed.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
     if BUILTIN_NAMES.contains(&first.as_str()) {
         format!("/{trimmed}")
-    } else if let Some(answer) = crate::commands::rage::answer_line(trimmed) {
-        // "2" or "en" answering the bot's "Which one?" from /rage.
-        answer
     } else {
         trimmed.to_string()
     }
@@ -551,17 +547,6 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
     (&["dodge"], &["/dodge", "Leaves agent select. Only runs when whispered to me."]),
     (&["party"], &["/party join <code or link>   /party leave", "Joins a party by invite code, or leaves your party."]),
     (&["code"], &["/code create", "Creates your party's invite code and link, sent only to you."]),
-    (&["rage"], &[
-        "/rage <name or agent>   /rage off <name>   /rage",
-        "Posts your calm reply once to someone raging, then answers them",
-        "up to 2 more times (60 s apart) and tells you when they rage again.",
-        "Two Cloves? I ask which one: reply 2 or en. Or say it: /rage en clove",
-    ]),
-    (&["bs"], &[
-        "/bs [team|all|party]",
-        "Posts your call-out line (set on the Bot page). Typed in a room, it",
-        "posts there; otherwise to Team in a match, Party outside one.",
-    ]),
     (&["online", "offline", "mobile", "status", "enable", "disable", "presence"], &[
         "$online  $offline  $mobile  $status",
         "Sets how friends see you. $enable / $disable turn the masking on or off.",
@@ -574,10 +559,8 @@ const HELP_OVERVIEW: &[&str] = &[
     "Match: /who /met /rr /last /tran",
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
-    "Rage: /rage <name or agent> replies calmly to a raging player",
-    "Call out: /bs [team|all|party] posts your line",
     "Presence: $online $offline $mobile $status",
-    "In party/team/all chat: /tran /who /met /rr /last /rage /bs /help and $.",
+    "In party/team/all chat: /tran /who /met /rr /last /help and $ commands.",
     "Details: /help <command>, e.g. /help tran",
 ];
 
@@ -606,31 +589,9 @@ pub enum QuickCommand {
     Rr,
     Last,
     Met,
-    /// `/rage <player>`, `/rage off <player>`, `/rage` (list): see `commands::rage`.
-    Rage(String),
-    /// `/bs [party|team|all]`: posts your call-out line; see `commands::bs`.
-    Bs(String),
-}
-
-impl QuickCommand {
-    /// Typed in `room`: a `/bs` that names no room posts back into that room.
-    pub fn typed_in(self, room: Option<ChatChannel>) -> Self {
-        match (self, room) {
-            (QuickCommand::Bs(rest), Some(room)) if rest.trim().is_empty() => {
-                QuickCommand::Bs(room.as_str().to_string())
-            }
-            (command, _) => command,
-        }
-    }
 }
 
 pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
-    if let Some(rest) = command_rest(input, "rage") {
-        return Some(QuickCommand::Rage(rest.to_string()));
-    }
-    if let Some(rest) = command_rest(input, "bs") {
-        return Some(QuickCommand::Bs(rest.to_string()));
-    }
     [
         ("who", QuickCommand::Who),
         ("rr", QuickCommand::Rr),
@@ -645,7 +606,7 @@ pub fn parse_quick_command(input: &str) -> Option<QuickCommand> {
 /// Bot DM sent when a command is typed in a group room instead of whispered.
 pub fn group_command_hint(body: &str) -> String {
     format!(
-        "Commands only run when you whisper them to me, not in party, pregame, team or all chat (/tran /who /rr /last /met /rage /bs do). Not sent: {}",
+        "Commands only run when you whisper them to me, not in party, pregame, team or all chat (/tran /who /rr /last /met do). Not sent: {}",
         body.trim()
     )
 }
@@ -1747,16 +1708,4 @@ mod tests {
         assert!(is_skippable_history_line(".ai all gg") && is_skippable_history_line(".ask hi"));
     }
 
-    #[test]
-    fn bs_posts_back_into_the_room_it_was_typed_in() {
-        assert_eq!(parse_quick_command("/bs"), Some(QuickCommand::Bs(String::new())));
-        assert_eq!(parse_quick_command(".bs all"), Some(QuickCommand::Bs("all".into())));
-        assert_eq!(dm_command_line("bs team"), "/bs team");
-        let typed = |line: &str, room| parse_quick_command(line).map(|command| command.typed_in(room));
-        assert_eq!(typed("/bs", Some(ChatChannel::All)), Some(QuickCommand::Bs("all".into())));
-        // A room it names wins; whispers have no room to fall back to.
-        assert_eq!(typed("/bs party", Some(ChatChannel::All)), Some(QuickCommand::Bs("party".into())));
-        assert_eq!(typed("/bs", None), Some(QuickCommand::Bs(String::new())));
-        assert_eq!(typed("/who", Some(ChatChannel::Team)), Some(QuickCommand::Who));
-    }
 }

@@ -20,8 +20,6 @@ export const useChatCommandHints = (): ComposerCommandHint[] => {
 			{ insert: "/rr", syntax: t("dummyBot.rrSyntax"), description: t("chat.cmdRr") },
 			{ insert: "/last", syntax: t("dummyBot.lastSyntax"), description: t("chat.cmdLast") },
 			{ insert: "/met", syntax: t("dummyBot.metSyntax"), description: t("chat.cmdMet") },
-			{ insert: "/rage ", syntax: t("dummyBot.rageSyntax"), description: t("chat.cmdRage") },
-			{ insert: "/bs", syntax: t("dummyBot.bsSyntax"), description: t("chat.cmdBs") },
 			{ insert: "/help ", syntax: t("dummyBot.helpSyntax"), description: t("chat.cmdHelp") },
 			{ insert: "/party join ", syntax: t("dummyBot.partyJoinSyntax"), description: t("dummyBot.partyJoinDesc") },
 			{ insert: "/party leave", syntax: t("dummyBot.partyLeaveSyntax"), description: t("dummyBot.partyLeaveDesc") },

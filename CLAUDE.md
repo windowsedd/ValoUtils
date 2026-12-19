@@ -571,46 +571,6 @@ Match analysis sends only anonymized scoreboard stats: `You`, `Ally N`, and
 `Enemy N`. Never send other players' Riot IDs, PUUIDs, or party IDs in match
 analysis. Results stay in Matches state by match ID; Regenerate makes a new call.
 
-### Rage replies
-
-`/rage <name or agent>` (`QuickCommand::Rage`, `commands/rage.rs`) runs like the
-other quick commands: whispered to the bot, typed in the composer, or typed in a
-room (swallowed, answered privately). It matches a player of the current Live Game
-snapshot by Riot ID, name start or agent, optionally with a team word before or
-after it (`al`/`ally`, `en`/`enemy`: `/rage en clove`, since both teams can play
-the same agent; never you). Several matches ask a numbered "Which one?" and keep
-the choices for 60 s (`ANSWER_WINDOW`): a bare `2`, `en` or name whispered to the
-bot or typed on the Bot page answers it (`dm_command_line` → `rage::answer_line`);
-the Chat box needs `/rage 2` (`composer_lines` says so). It then posts the reply from `rageReply` (Bot page → Built-in commands; `{name}`,
-`{agent}`; default "gg, let's focus next round") once via `riot_chat::post_to_room`
-(Team/Pregame for a teammate, All for an enemy; no All chat in agent select), and
-marks them for this match. The chat forwarder in `chat.rs` calls
-`rage::on_room_message` for each relay/XMPP line: a marked player's Team/All line
-gets the reply again, at most 3 replies per match and 60 s apart, and a Dummy Bot
-heads-up (`send_bot_direct`, 20 s apart) quoting their line. `/rage` lists marks,
-`/rage off [name]` clears them; marks reset when the match id changes. Nothing is
-detected automatically and the REST-only path (no relay) gets no auto-replies.
-`rageReplyMode` "ai" (Bot page switch Fixed reply / AI-written) has the Settings →
-AI provider write each reply from `rageAiPrompt` (default `DEFAULT_AI_PROMPT`;
-`{agent}`, `{side}` teammate/enemy, `{name}` also becomes the agent) with the
-`BOT_LINE` system prompt and `clean_ai_line`; the player's Riot ID is never sent.
-Any AI failure falls back to the fixed reply. The Bot page conversation uses
-`ChatComposer` with `useChatCommandHints` (`chat/command-hints.ts`, shared with
-Chat), so "." or "/" suggests every command, `/rage` included.
-
-### Call-out command
-
-`/bs [team|all|party]` (`QuickCommand::Bs`, `commands/bs.rs`) posts your call-out
-line (`bsReply`, Bot page → Built-in commands → Call-out; default "that's bs";
-several lines split on `||` take turns) via `riot_chat::post_to_room` and answers
-privately where it was typed. With no room it posts to the room it was typed in
-(`QuickCommand::typed_in`, from the relay's `group_muc_target`), else Team in a
-match, the pregame room in agent select and Party outside a match
-(`target_room` over the Live Game snapshot's state). All chat only exists in a
-match. One post per 5 s (`COOLDOWN`); a failed post does not count. Whispers
-need no prefix (`bs` is in `BUILTIN_NAMES`). Not reserved: a saved custom
-trigger called `.bs` wins.
-
 ### Played before & parties
 
 `commands/encounters.rs` reads your last 10 matches (one match-list request,
@@ -881,12 +841,25 @@ instructions ask agents to lead with the answer and never paste JSON.
 Settings → Remote chat (`remoteEnabled`, default false) starts `src-tauri/src/remote.rs`:
 an axum server on `0.0.0.0`, port 47824 first (saved as `remotePort`). It serves a
 self-contained phone page (`src-tauri/src/remote_page.html`, chats sidebar: a fixed column from 760px, a ☰ drawer below; no CDN, DOM built with
-`textContent`) at `/` and a JSON API: `GET /api/state` (Party/Team/All rooms with
+`textContent`; dark only, styled like the desktop Chat with the app's `index.css`
+tokens, segmented channel tabs with live dots, bordered bubbles (yours accent-tinted),
+the paper-plane composer, and Archivo / Chivo Mono served from the binary at
+`/fonts/*.woff2` (`remote_fonts/`, latin subset, SIL OFL; CSP `font-src 'self'`)) at `/` and a JSON API: `GET /api/state` (Party/Team/All rooms with
 their last 100 lines, `ended` rooms read-only, friends with unread counts and the
 last 50 whisper lines), `POST /api/whisper` (`puuid`, `read`: friend-only `chat_history` + `chat_mark_read`, merged with the summary lines), `POST /api/send` (`channel` party|team|all through
 `mcp::send_chat`, or `friend` + `puuid`, sent only to a friends-list `pid`),
 `GET/POST /api/party` (`mcp::party_snapshot`; start/stop/change queue, leave,
 create/disable/join party code through the existing MCP/riot_chat helpers).
+Room lines carry `side` ("ally"/"enemy") from the Live Game snapshot roster
+(`match_roster`, by sender PUUID, like the desktop `chatSenderSide`); All chat
+shows them as Ally/Enemy tags. A sender Riot names only by PUUID is shown by Riot
+ID from the roster, else their agent (hidden names); with no name `from` is null
+and the page says Ally/Enemy or Unknown player.
+The page follows the desktop app's language: `src/i18n/config.ts` saves it as
+`appLanguage` (at startup and on every change), `remote.rs` stamps it into
+`<html lang>` when serving the page and adds `language` to `/api/state`, and the
+page's `STRINGS` (en, ko, zh-TW, same wording as the app's locale files) switch
+live. Messages that come from Riot or the backend (errors, party replies) stay as sent.
 Only loopback, private LAN, link-local and Tailscale `100.64.0.0/10` (plus IPv6
 ULA/link-local) peers are answered; foreign `Origin`s are refused; every API call
 needs `Authorization: Bearer <remoteToken>`. The QR URL is

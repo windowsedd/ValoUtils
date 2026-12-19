@@ -54,14 +54,6 @@ pub(crate) fn ensure_chat_forwarders(app: &AppHandle) {
                                 log::warn!("{error}");
                             }
                         }
-                        // Players marked with /rage get the calm reply.
-                        super::rage::on_room_message(
-                            &message_app,
-                            &message.conversation_id,
-                            &message.sender,
-                            &message.body,
-                            message.is_self,
-                        );
                         let _ = message_app.emit("chat:message", payload);
                     }
                 }
@@ -1220,7 +1212,7 @@ async fn display_names(
 /// Riot fills the sender name with the PUUID in party and match rooms, so the
 /// value has to be inspected rather than trusted. Matched by shape - 8-4-4-4-12
 /// hex - because a Riot ID may legitimately contain hyphens.
-fn looks_like_puuid(value: &str) -> bool {
+pub(crate) fn looks_like_puuid(value: &str) -> bool {
     let groups: Vec<&str> = value.trim().split('-').collect();
     if groups.len() != 5 {
         return false;

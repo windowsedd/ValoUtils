@@ -766,9 +766,7 @@
     "allChatTab": "All chat",
     "savedFooter": "Read-only · saved on this PC",
     "hoverTranslateHint": "Hover a line to translate it",
-    "matchDetailsTab": "Match details",
-    "cmdRage": "Calmly answer a raging player",
-    "cmdBs": "Post your call-out line"
+    "matchDetailsTab": "Match details"
   },
   "settings": {
     "groupMatchDb": "Match database",
@@ -1326,27 +1324,6 @@
     "referenceGroupPresence": "Presence",
     "referenceGroupMatch": "Match info",
     "referenceGroupParty": "Party and agent select",
-    "bsTitle": "Call-out",
-    "bsSyntax": "/bs [team|all|party]",
-    "bsDesc": "Posts your call-out line to chat. Typed in a room, it goes to that room; whispered or typed here, to Team chat in agent select or a match and Party chat outside one. Name a room to pick another. Once every 5 s at most.",
-    "bsExample": "/bs all",
-    "bsReplyLabel": "Your call-out line",
-    "bsReplyPlaceholder": "that's bs",
-    "bsReplyHint": "Separate several lines with || and they take turns. Empty uses \"that's bs\".",
-    "rageTitle": "Rage replies",
-    "rageSyntax": "/rage [al|en] <name or agent>",
-    "rageDesc": "Tell me who is raging. I post your calm reply once (Team chat for a teammate, All chat for an enemy), answer them up to 2 more times when they keep going (60 s apart), and whisper you each time. /rage lists who's marked; /rage off <name> stops. Marks end with the match.",
-    "rageExample": "/rage reyna",
-    "rageReplyLabel": "Your calm reply",
-    "rageReplyPlaceholder": "gg, let's focus next round",
-    "rageReplyHint": "{name} is their name (or agent), {agent} their agent. Empty uses the default.",
-    "rageModeLabel": "Who writes the reply",
-    "rageModeFixed": "Fixed reply",
-    "rageModeAi": "AI-written",
-    "rageAiPromptLabel": "AI prompt",
-    "rageAiPromptPlaceholder": "A {side} playing {agent} is tilted and flaming in our chat. Write one short, calm, friendly line (max 12 words) to cool things down. No insults, no blame, no emoji.",
-    "rageAiPromptHint": "Sent to your AI provider (Settings → AI) each time. {agent} and {side} (teammate/enemy) are filled in; their Riot ID is never sent. Empty uses the prompt shown.",
-    "rageFallbackLabel": "Fixed reply (used if the AI fails)",
     "composerHint": "Type . or / for commands. Enter sends."
   },
   "apiReference": {

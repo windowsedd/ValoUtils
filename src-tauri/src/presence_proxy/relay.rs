@@ -388,8 +388,7 @@ async fn client_to_remote(
                     // ones with private answers (.tran, .who, .rr, .last) run from
                     // there; everything else only works when whispered to the bot.
                     if let Some(body) = outgoing_group_command(stanza) {
-                        let typed_room = crate::presence_proxy::xml::group_muc_target(stanza).map(|(room, _, _)| room);
-                        let tran = typed_room.and_then(|room| {
+                        let tran = crate::presence_proxy::xml::group_muc_target(stanza).and_then(|(room, _, _)| {
                             crate::riot::chat_command::history_translate_for_room(&body, room)
                         });
                         // A saved custom trigger with the same name wins.
@@ -401,8 +400,7 @@ async fn client_to_remote(
                         });
                         match (tran, quick) {
                             (Some(command), _) => run_room_translation(command),
-                            // A bare /bs posts back into the room it was typed in.
-                            (None, Some(quick)) => run_room_quick(quick.typed_in(typed_room)),
+                            (None, Some(quick)) => run_room_quick(quick),
                             (None, None) => {
                                 let hint = crate::riot::chat_command::group_command_hint(&body);
                                 if let Err(error) = crate::presence_proxy::send_bot_direct(&hint) {
@@ -874,7 +872,7 @@ fn outgoing_group_presence_command(stanza: &str) -> Option<String> {
         .then(|| body.to_string())
 }
 
-/// Runs `.who`, `.rr`, `.last`, `/rage` or `/bs` typed in a group room and whispers each line
+/// Runs `.who`, `.rr`, `.last` or `.met` typed in a group room and whispers each line
 /// from the Dummy Bot. Spawned so it never holds up the relay loop.
 fn run_room_quick(command: crate::riot::chat_command::QuickCommand) {
     tauri::async_runtime::spawn(async move {
