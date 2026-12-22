@@ -10,6 +10,8 @@ if (!scriptMatch) {
   throw new Error("Could not find inline <script> in src-tauri/src/remote_page.html");
 }
 const pageScript = scriptMatch[1];
+/** Every id in the page's own markup, so the fake page has the elements the real one does. */
+const markupIds = [...html.slice(0, scriptMatch.index).matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]!);
 
 type MockElement = {
   nodeType: number;
@@ -120,28 +122,15 @@ function runPage(opts: {
     },
   };
 
-  const ids = [
-    "menuBtn",
-    "drawerBg",
-    "sideClose",
-    "sideParty",
-    "partyBtn",
-    "sheetBg",
-    "tabs",
-    "dot",
-    "sub",
-    "sideList",
-    "main",
-    "sheet",
-    "toast",
-  ];
-  const elements = new Map<string, MockElement>(ids.map((id) => [id, makeEl("div", id)]));
+  const elements = new Map<string, MockElement>(markupIds.map((id) => [id, makeEl("div", id)]));
   const classes = new Set<string>();
   const windowListeners = new Map<string, Array<() => void>>();
 
   const document = {
     hidden: false,
     activeElement: null,
+    // The server stamps the app's language here before serving the page.
+    documentElement: { lang: "en" },
     body: {
       classList: {
         contains: (c: string) => classes.has(c),
@@ -155,6 +144,7 @@ function runPage(opts: {
     },
     getElementById: (id: string) => elements.get(id) ?? null,
     createElement: (tag: string) => makeEl(tag),
+    createElementNS: (_namespace: string, tag: string) => makeEl(tag),
     addEventListener() {},
   };
 
