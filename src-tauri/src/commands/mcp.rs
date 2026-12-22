@@ -260,11 +260,11 @@ pub fn tool_list() -> Vec<Value> {
         tool_with_input(
             "get_chat_messages",
             "Read chat",
-            "Recent messages in your party, team or all chat, or with a friend (by Riot ID). Newest last.",
+            "Recent messages in your party, pregame (agent select), team or all chat, or with a friend (by Riot ID). Newest last.",
             json!({
                 "type": "object",
                 "properties": {
-                    "channel": { "type": "string", "enum": ["party", "team", "all", "friend"] },
+                    "channel": { "type": "string", "enum": ["party", "pregame", "team", "all", "friend"] },
                     "friend": { "type": "string", "description": "Friend's Riot ID (Name#Tag) when channel is friend." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "How many messages. Default 20." },
                 },
@@ -275,11 +275,11 @@ pub fn tool_list() -> Vec<Value> {
         action(tool_with_input(
             "send_chat_message",
             "Send chat message",
-            "Sends a message as you to your party, team or all chat, or as a whisper to a friend (by Riot ID). Team and all chat need a running match (or agent select); posting to rooms works best when the Riot Client was opened through ValoUtils' XMPP relay.",
+            "Sends a message as you to your party, pregame (agent select), team or all chat, or as a whisper to a friend (by Riot ID). Team works in agent select and in a match; all chat needs a running match; posting to rooms works best when the Riot Client was opened through ValoUtils' XMPP relay.",
             json!({
                 "type": "object",
                 "properties": {
-                    "channel": { "type": "string", "enum": ["party", "team", "all", "friend"] },
+                    "channel": { "type": "string", "enum": ["party", "pregame", "team", "all", "friend"] },
                     "message": { "type": "string", "description": "The message text." },
                     "friend": { "type": "string", "description": "Friend's Riot ID (Name#Tag) when channel is friend." },
                 },
@@ -1689,7 +1689,7 @@ async fn chat_messages(app: &AppHandle, channel: &str, friend: &str, limit: usiz
     let room = |key: &str| reply.pointer(&format!("/rooms/{key}")).and_then(Value::as_str).filter(|cid| !cid.is_empty());
     let cid = match channel {
         "party" => room("party"),
-        "team" => room("matchTeam").or_else(|| room("match")),
+        "team" | "pregame" => room("matchTeam").or_else(|| room("match")),
         "all" => room("matchAll"),
         "friend" => reply
             .get("conversations")
@@ -1701,12 +1701,13 @@ async fn chat_messages(app: &AppHandle, channel: &str, friend: &str, limit: usiz
                     && conversation.get("title").and_then(Value::as_str).is_some_and(|title| same_riot_id(title, friend))
             })
             .and_then(|conversation| conversation.get("cid").and_then(Value::as_str)),
-        _ => return Err("channel must be party, team, all or friend.".into()),
+        _ => return Err("channel must be party, pregame, team, all or friend.".into()),
     }
     .map(str::to_owned)
     .ok_or_else(|| match channel {
         "friend" => format!("No conversation with {friend}."),
         "party" => "You aren't in a party chat right now.".to_string(),
+        "team" | "pregame" => "There is no team chat right now; it exists during agent select and a match.".to_string(),
         _ => format!("There is no {channel} chat right now; it exists during a match."),
     })?;
     let root = |value: &str| value.split('@').next().unwrap_or_default().to_ascii_lowercase();
@@ -1753,7 +1754,7 @@ pub(crate) async fn send_chat(app: &AppHandle, channel: &str, friend: &str, mess
         return Ok(format!("Whispered to {friend}."));
     }
     let room = crate::riot::models::ChatChannel::parse(channel)
-        .ok_or_else(|| "channel must be party, team, all or friend.".to_string())?;
+        .ok_or_else(|| "channel must be party, pregame, team, all or friend.".to_string())?;
     super::riot_chat::post_to_room(room, message.to_string(), app)
         .await
         .map_err(|error| party_failure(&error))?;

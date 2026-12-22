@@ -154,7 +154,7 @@ Rust command conventions:
 | `remote:status` / `remote:set-enabled` / `remote:regenerate-token` | `remote_status` / `remote_set_enabled` / `remote_regenerate_token` | Remote chat server state, addresses (Tailscale/LAN) with QR SVGs; see Remote chat |
 | `alert:info` | *(event only)* | Push: show toast in frontend |
 
-Chat GUI exposes Friends, Party, Team and All channels. Game relay incoming group messages use the existing `chat:message` stream and buffered transcript in `chat_get`; outgoing bot commands are excluded. GUI group replies use a single native relay connection with server-confirmed membership and wait up to 10 seconds for the matching server echo or rejection. Independent XMPP writes cannot report GUI send success. Routes are removed on leave, kick, disconnect or relay reset; pregame and coregame rooms remain distinct. Room aliases and optimistic echoes are reconciled; relay shutdown clears captured chat session state. After a match ends, `chat_get` keeps that match's Team/All rooms and up to 200 lines (marked `ended`, composer read-only) until the next match, an account change, or `chat_disconnect`.
+Chat GUI exposes Friends, Party, Team and All channels. Game relay incoming group messages use the existing `chat:message` stream and buffered transcript in `chat_get`; outgoing bot commands are excluded. GUI group replies use a single native relay connection with server-confirmed membership and wait up to 10 seconds for the matching server echo or rejection. Independent XMPP writes cannot report GUI send success. Routes are removed on leave, kick, disconnect or relay reset; pregame and coregame rooms remain distinct for sending, and a leftover pregame room never stands in for the match's team room (`canonical_room_cid`, `split_match_rooms`). Room aliases and optimistic echoes are reconciled; relay shutdown clears captured chat session state. After a match ends, `chat_get` keeps that match's Team/All rooms and up to 200 lines (marked `ended`, composer read-only) until the next match, an account change, or `chat_disconnect`.
 If the Riot Client signs out while VALORANT keeps chatting through the relay
 (entitlements 400 "not ready" / chat 503), `chat_get` answers from the relay
 instead: Party, Team (agent select while PREGAME) and All from the rooms the
@@ -437,8 +437,11 @@ The existing REST poller and relay/XMPP forwarder capture while the app runs,
 including when Chat is closed. Relay/XMPP messages carry their source session's
 account internally; REST batches validate the owner before and after fetching to
 discard an account-switch batch. This stores captured chat only; Riot cannot
-retrieve old match chat that the app never observed. Private, party and pregame
-chat are excluded. Raw API fields are not saved. Writes replace a temporary JSON
+retrieve old match chat that the app never observed. Private and party
+chat are excluded. Agent select team lines are saved under the same match (its UUID
+is already the match's) with `round.phase` `pregame`, so they sit under the Agent
+select divider in Team chat; a match with only such lines two hours on
+(`isLikelyDodged`) gets one details lookup per session. Raw API fields are not saved. Writes replace a temporary JSON
 file and surface errors without overwriting unreadable history.
 Chat's channels are one row of tabs at the top of its side panel
 (`ChatChannelRail`: Friends · Party · Team · All · History, a green dot on live
@@ -524,7 +527,7 @@ support balanced `{{ai: … {{map}} …}}` blocks: variables resolve first, then
 three AI blocks per message run concurrently before translation. Failed blocks
 become `N/A`. The editor provides a separate AI block insert button.
 `.ai` and `.ask` are private by default: the answer goes only to the player (a
-composer system line, or a Dummy Bot DM/whisper). `.ai party|team|all <prompt>`
+composer system line, or a Dummy Bot DM/whisper). `.ai party|pregame|team|all <prompt>`
 is the only form that posts, to the named room.
 Commands run only when whispered to the Dummy Bot or typed in the Chat composer.
 Chat commands accept `.` or `/`, including saved custom triggers (both prefixes

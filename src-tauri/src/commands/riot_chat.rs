@@ -891,7 +891,7 @@ async fn post_ascii_art(
     Ok(prepared.body)
 }
 
-/// Posts one line, unchanged, to the party, team or all room (MCP chat).
+/// Posts one line, unchanged, to the party, pregame, team or all room (MCP chat).
 pub(crate) async fn post_to_room(
     channel: ChatChannel,
     text: String,
@@ -943,7 +943,7 @@ async fn prepare_ai_command(
     let (explicit, prompt) = chat_command::parse_ai_command(line)?;
     let Some(channel) = explicit else {
         return Err(RiotError::InvalidCommand(
-            "Name a channel to post: /ai {party|team|all} <prompt>.".into(),
+            "Name a channel to post: /ai {party|pregame|team|all} <prompt>.".into(),
         ));
     };
     let text = ai_chat_line(crate::ai::prompts::BOT_LINE, &prompt, 200).await?;

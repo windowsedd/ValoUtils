@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { matchesNeedingDetails, matchOutcome, relativeDay, savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSenderName, savedSpeakerRoster, summarizeSavedMatch, withFetchedDetails } from "./saved-match-history";
+import { isLikelyDodged, matchesNeedingDetails, matchOutcome, relativeDay, savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSenderName, savedSpeakerRoster, summarizeSavedMatch, withFetchedDetails } from "./saved-match-history";
 import type { ChatMessage, SavedChatMatch, SavedMatchDetails } from "@/types/chat";
 
 const match: SavedChatMatch = {
@@ -43,6 +43,15 @@ test("list is newest first and search matches text or speaker", () => {
   expect(savedMatchList([older, newer], "team", " ROTATE ").map(m => m.matchUuid)).toEqual(["m1"]);
   expect(savedMatchList([older, newer], "team", "enemy").map(m => m.matchUuid)).toEqual(["m1"]);
   expect(savedMatchList([older, newer], "team", "nothing")).toEqual([]);
+});
+
+test("agent select lines count as Team, and a match with nothing else is soon treated as dodged", () => {
+  const pregame = { ...line("p", "blue", 5, "Ally", "smokes?"), conversationId: "m1-blue@ares-pregame.ap", round: { phase: "pregame" } } as ChatMessage;
+  const dodged: SavedChatMatch = { matchUuid: "m1", updatedAt: 0, messages: [pregame] };
+  expect(savedMatchMessages(dodged, "team").map(m => m.id)).toEqual(["p"]);
+  expect(isLikelyDodged(dodged, 60_000)).toBe(false);
+  expect(isLikelyDodged(dodged, 3 * 60 * 60_000)).toBe(true);
+  expect(isLikelyDodged({ ...older, messages: [pregame, ...older.messages] }, 3 * 60 * 60_000)).toBe(false);
 });
 
 test("relative day labels today and yesterday only", () => {

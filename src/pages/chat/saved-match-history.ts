@@ -114,6 +114,16 @@ export const matchesNeedingDetails = (matches: readonly SavedChatMatch[]): strin
     .sort((a, b) => b.updatedAt - a.updatedAt || a.matchUuid.localeCompare(b.matchUuid))
     .map(match => match.matchUuid);
 
+const DODGED_AFTER_MS = 2 * 60 * 60_000;
+
+/**
+ * Only agent select lines, and none added for two hours: most likely a dodged
+ * match, which Riot never has details for, so one lookup is enough.
+ */
+export const isLikelyDodged = (match: SavedChatMatch, now: number): boolean =>
+  now - match.updatedAt > DODGED_AFTER_MS &&
+  match.messages.every(message => message.round?.phase === "pregame");
+
 /**
  * Saved speakers keyed by PUUID, in the shape the chat thread resolves senders
  * from. Saved speakers (with agents) win over the history name list.

@@ -516,6 +516,14 @@ describe("resolveChannelCid prefers the backend's resolved room", () => {
     expect(resolveChannelCid("team", pregame, conversations, { matchTeam: BLUE })).toBe(BLUE);
   });
 
+  test("a short match room name never resolves to the agent select room", () => {
+    const pregame = "m-1-blue@ares-pregame.ap1.pvp.net";
+    const conversations = [conversation(pregame, "team"), conversation(BLUE, "team")];
+    expect(
+      resolveChannelCid("team", pregame, conversations, { matchTeam: "m-1-blue@ares-coregame.ap" }),
+    ).toBe(BLUE);
+  });
+
   test("ignores a resolved room that the summary does not list", () => {
     // Never hand back a cid the conversation list has no entry for, or the
     // channel renders "unavailable" while something is selected.

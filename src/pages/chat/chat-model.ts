@@ -518,6 +518,9 @@ export const sameRoomCid = (left: string, right: string) => {
   );
 };
 
+/** Agent select and in-match team rooms share a transcript, but sending needs the right one. */
+const isPregameCid = (cid: string) => cid.toLocaleLowerCase().includes("@ares-pregame.");
+
 /** Transcript for a room, including lines stored under an alias of the same MUC. */
 export const messagesForConversation = (
   cid: string | null,
@@ -592,7 +595,10 @@ export const resolveChannelCid = (
     Boolean(cid) && forChannel.some((conversation) => conversation.cid === cid);
   const listedAlias = (cid: string | null | undefined) =>
     cid
-      ? (forChannel.find((conversation) => sameRoomCid(conversation.cid, cid))?.cid ?? null)
+      ? (forChannel.find(
+          (conversation) =>
+            sameRoomCid(conversation.cid, cid) && isPregameCid(conversation.cid) === isPregameCid(cid),
+        )?.cid ?? null)
       : null;
 
   // The backend's pick wins even over a live selection: when pregame gives way
