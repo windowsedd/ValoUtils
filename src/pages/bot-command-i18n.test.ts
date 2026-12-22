@@ -75,7 +75,7 @@ describe("bot command locale contract", () => {
       for (const key of commandReference) {
         expect(at(locale.dummyBot, key), `${name}: dummyBot.${key}`).toBeTruthy();
       }
-      expect(locale.dummyBot.asciiSyntax).toBe("/ascii {team|all|party} <text>");
+      expect(locale.dummyBot.asciiSyntax).toBe("/ascii {team|pregame|all|party} <text>");
       expect(locale.dummyBot.asciiExample).toBe("/ascii hk gay");
     });
   }

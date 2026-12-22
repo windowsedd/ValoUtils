@@ -398,7 +398,7 @@ async fn send(
         return fail(format!("Messages are limited to {MAX_MESSAGE_CHARS} characters."));
     }
     let result = match channel.as_str() {
-        "party" | "team" | "all" => crate::commands::mcp::send_chat(&app, &channel, "", &message)
+        "party" | "pregame" | "team" | "all" => crate::commands::mcp::send_chat(&app, &channel, "", &message)
             .await
             .map(|_| ()),
         "friend" => whisper(&app, &text("puuid"), &message).await,

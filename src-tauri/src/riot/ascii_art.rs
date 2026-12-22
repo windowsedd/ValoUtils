@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! .ascii <text>
-//! .ascii {team|all|party} <text>
+//! .ascii {team|pregame|all|party} <text>
 //! ```
 //!
 //! Everything here is pure so the parser, the fonts and the layout can be
@@ -62,7 +62,7 @@ pub const INK: char = '█';
 /// texture rather than dead space.
 pub const BACKGROUND: char = '░';
 
-const USAGE: &str = "Usage: /ascii {team|all|party} <text> or /ascii <text>.";
+const USAGE: &str = "Usage: /ascii {team|pregame|all|party} <text> or /ascii <text>.";
 
 /// A parsed `.ascii` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,15 +172,10 @@ fn ascii_rest(input: &str) -> Option<&str> {
 /// Whether a token is a reserved destination rather than artwork text.
 ///
 /// `.ascii team` means "send to Team with no message", not "draw the word
-/// TEAM". Reserving the three names unconditionally keeps the first argument
+/// TEAM". Reserving the channel names unconditionally keeps the first argument
 /// unambiguous instead of guessing from what follows it.
 fn parse_destination(token: &str) -> Option<ChatChannel> {
-    match token.to_ascii_lowercase().as_str() {
-        "team" => Some(ChatChannel::Team),
-        "all" => Some(ChatChannel::All),
-        "party" => Some(ChatChannel::Party),
-        _ => None,
-    }
+    ChatChannel::parse(token)
 }
 
 /// Parses and fully validates a `.ascii` line.
@@ -557,6 +552,8 @@ mod tests {
             (".ascii all gg", ChatChannel::All),
             (".ascii party hello", ChatChannel::Party),
             (".ascii TEAM nice", ChatChannel::Team),
+            ("/ascii pregame gg", ChatChannel::Pregame),
+            ("/ascii pre-game gg", ChatChannel::Pregame),
         ] {
             let parsed = parse_ascii_command(input).unwrap();
             assert_eq!(parsed.channel, Some(expected), "{input}");
@@ -579,7 +576,7 @@ mod tests {
     #[test]
     fn channel_names_are_reserved_as_the_first_argument() {
         // ".ascii team" is "send to Team with nothing to draw", not "draw TEAM".
-        for input in [".ascii team", ".ascii all", ".ascii party", ".ascii"] {
+        for input in [".ascii team", ".ascii all", ".ascii party", ".ascii pregame", ".ascii"] {
             let error = parse_ascii_command(input).unwrap_err().to_string();
             assert!(error.contains("Usage: /ascii"), "{input}: {error}");
         }

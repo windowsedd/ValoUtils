@@ -342,9 +342,26 @@ fn summarize(details: &Value, owner: &str) -> Option<MatchDetails> {
     })
 }
 
+/// Marks an agent select line that has no round yet, so it stays under the
+/// "Agent select" divider once it sits among the match's team lines.
+pub(crate) fn stamp_agent_select(message: &mut Value) {
+    let pregame = message
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .is_some_and(|cid| cid.to_ascii_lowercase().contains("@ares-pregame."));
+    if !pregame || message.get("round").is_some_and(|round| !round.is_null()) {
+        return;
+    }
+    if let Some(object) = message.as_object_mut() {
+        object.insert("round".into(), serde_json::json!({ "phase": "pregame" }));
+    }
+}
+
+/// The match a Team/All room belongs to. Agent select already uses the match's
+/// UUID, so its lines are saved with the match that follows.
 fn match_uuid(cid: &str) -> Option<String> {
     let (room, domain) = cid.split_once('@')?;
-    if !domain.starts_with("ares-coregame.") {
+    if !domain.starts_with("ares-coregame.") && !domain.starts_with("ares-pregame.") {
         return None;
     }
     let uuid = ["-blue", "-red", "-all"]
@@ -399,6 +416,7 @@ impl Archive {
                 }
             }
             let mut message = message.clone();
+            stamp_agent_select(&mut message);
             if let Some(object) = message.as_object_mut() {
                 object.remove("_raw");
             }
@@ -553,7 +571,7 @@ fn update(
     Ok(matches)
 }
 
-/// Saves captured Team/All lines, naming their speakers from `roster`
+/// Saves captured agent select, Team and All lines, naming their speakers from `roster`
 /// ([`current_roster`]) when it belongs to the same match.
 pub fn capture(
     owner: &str,
@@ -831,19 +849,33 @@ mod tests {
     }
 
     #[test]
-    fn ignores_private_party_pregame_and_invalid_rooms() {
+    fn ignores_private_party_and_invalid_rooms() {
         let mut archive = Archive::default();
         for cid in [
             "friend@pvp.net",
             "party@ares-parties.ap",
             "invalid-blue@ares-coregame.ap",
-            "11111111-2222-3333-4444-555555555555-blue@ares-pregame.ap",
+            "invalid-blue@ares-pregame.ap",
         ] {
             archive.capture("me", &[json!({"id": "a", "conversationId": cid})], None);
         }
         assert!(archive.accounts.is_empty());
         archive.capture("", &[line("blue", "a")], None);
         assert!(archive.accounts.is_empty());
+    }
+
+    #[test]
+    fn agent_select_lines_are_saved_with_their_match_once() {
+        let mut pregame = line("blue", "a");
+        pregame["conversationId"] = json!(format!("{MATCH}-blue@ares-pregame.ap.pvp.net"));
+        let mut archive = Archive::default();
+        assert!(archive.capture("me", &[pregame], None));
+        // The same line again, now under the match's team room, plus a match line.
+        archive.capture("me", &[line("blue", "a"), line("blue", "b")], None);
+        let messages = &archive.accounts["me"][MATCH].messages;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["round"], json!({ "phase": "pregame" }));
+        assert!(messages[1].get("round").is_none());
     }
 
     #[test]

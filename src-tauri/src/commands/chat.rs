@@ -368,6 +368,13 @@ fn same_room_cid(left: &str, right: &str) -> bool {
     channel != "friends" && channel == channel_for_cid(right) && id_root(left) == id_root(right)
 }
 
+fn is_pregame_cid(cid: &str) -> bool {
+    cid.to_ascii_lowercase().contains("@ares-pregame.")
+}
+
+/// The Riot Client's spelling of `wanted`. Agent select and in-match team
+/// rooms share a transcript ([`same_room_cid`]) but are separate rooms to send
+/// to, so a leftover agent select room never stands in for the match's.
 fn canonical_room_cid(wanted: &str, metadata: &[Value]) -> String {
     if wanted.is_empty() {
         return String::new();
@@ -376,7 +383,8 @@ fn canonical_room_cid(wanted: &str, metadata: &[Value]) -> String {
         .iter()
         .find_map(|item| {
             let cid = item.get("cid").and_then(Value::as_str).unwrap_or("");
-            same_room_cid(cid, wanted).then(|| cid.to_string())
+            (same_room_cid(cid, wanted) && is_pregame_cid(cid) == is_pregame_cid(wanted))
+                .then(|| cid.to_string())
         })
         .unwrap_or_else(|| wanted.to_string())
 }
@@ -406,6 +414,8 @@ fn attach_messages_to_rooms(
             } else {
                 return message;
             };
+            // The match's cid replaces the agent select one, so mark the line first.
+            crate::match_chat_history::stamp_agent_select(&mut message);
             if let Some(object) = message.as_object_mut() {
                 object.insert("conversationId".into(), json!(rewritten));
             }
@@ -920,8 +930,17 @@ struct RoomScopes {
     conversations: Vec<Value>,
 }
 
+/// `(match, team, all)`. Riot can still list the agent select room once the
+/// match's rooms open; it is ignored then, even before the match's team room
+/// is listed (the caller resolves that one from the match itself).
 fn split_match_rooms(ids: &HashSet<String>) -> (String, String, String) {
-    let rooms: Vec<&String> = ids.iter().collect();
+    let in_match = ids
+        .iter()
+        .any(|room| matches!(channel_for_cid(room), "team" | "all") && !is_pregame_cid(room));
+    let rooms: Vec<&String> = ids
+        .iter()
+        .filter(|room| !(in_match && is_pregame_cid(room)))
+        .collect();
     let all = rooms
         .iter()
         .find(|r| r.to_lowercase().contains("-all@ares-coregame"))
@@ -2074,6 +2093,36 @@ mod tests {
         let ended = last.messages(vec![room_line("dm@pvp.net", "c")], true);
         let ids: Vec<_> = ended.iter().map(|m| m["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn a_leftover_agent_select_room_never_replaces_the_match_room() {
+        let pregame = "m1-blue@ares-pregame.ap1.pvp.net";
+        let listed = vec![json!({ "cid": pregame })];
+        assert_eq!(canonical_room_cid(TEAM, &listed), TEAM);
+        assert_eq!(canonical_room_cid("m1-blue@ares-pregame.ap", &listed), pregame);
+
+        let split = |rooms: &[&str]| {
+            let (_, team, all) = split_match_rooms(&rooms.iter().map(|r| r.to_string()).collect());
+            (team, all)
+        };
+        assert_eq!(split(&[pregame]), (pregame.into(), String::new()));
+        assert_eq!(split(&[pregame, TEAM, ALL]), (TEAM.into(), ALL.into()));
+        assert_eq!(split(&[pregame, ALL]), (String::new(), ALL.into()));
+    }
+
+    #[test]
+    fn agent_select_lines_carry_into_the_match_and_stay_marked() {
+        let pregame = "m1-blue@ares-pregame.ap.pvp.net";
+        let lines = attach_messages_to_rooms(
+            vec![room_line(pregame, "a"), room_line(TEAM, "b")],
+            "",
+            TEAM,
+            ALL,
+        );
+        assert_eq!(lines[0]["conversationId"], TEAM);
+        assert_eq!(lines[0]["round"]["phase"], "pregame");
+        assert!(lines[1].get("round").is_none());
     }
 
     #[test]

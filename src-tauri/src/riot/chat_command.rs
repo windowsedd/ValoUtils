@@ -5,7 +5,7 @@
 //! .send {party|pregame|team|all} {message}
 //! .tran [n]
 //! .translate [n]
-//! .tran {party|team|all} [n]
+//! .tran {party|pregame|team|all} [n]
 //! .dodge
 //! ```
 //!
@@ -301,7 +301,7 @@ pub fn is_dodge_command(input: &str) -> bool {
     command_rest(input, "dodge").is_some()
 }
 
-/// `.ai [party|team|all] <prompt>` — post one AI-written line to a group room.
+/// `.ai [party|pregame|team|all] <prompt>` — post one AI-written line to a group room.
 pub fn is_ai_command(input: &str) -> bool {
     command_rest(input, "ai").is_some()
 }
@@ -371,17 +371,12 @@ pub(crate) fn command_rest<'a>(input: &'a str, command: &str) -> Option<&'a str>
 }
 
 /// Splits `.ai` into an optional leading destination and the prompt. As with
-/// `.ascii`, the three channel names are always a destination, never prompt text.
+/// `.ascii`, the channel names are always a destination, never prompt text.
 pub fn parse_ai_command(input: &str) -> Result<(Option<ChatChannel>, String), RiotError> {
     let rest = command_rest(input, "ai")
         .ok_or_else(|| RiotError::InvalidCommand("Commands must start with /ai.".into()))?;
     let (first, remainder) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    let channel = match first.to_ascii_lowercase().as_str() {
-        "party" => Some(ChatChannel::Party),
-        "team" => Some(ChatChannel::Team),
-        "all" => Some(ChatChannel::All),
-        _ => None,
-    };
+    let channel = ChatChannel::parse(first);
     let prompt = if channel.is_some() {
         remainder.trim()
     } else {
@@ -389,7 +384,7 @@ pub fn parse_ai_command(input: &str) -> Result<(Option<ChatChannel>, String), Ri
     };
     if prompt.is_empty() {
         return Err(RiotError::InvalidCommand(
-            "Usage: /ai {party|team|all} <prompt>, e.g. /ai team hype us up.".into(),
+            "Usage: /ai {party|pregame|team|all} <prompt>, e.g. /ai team hype us up.".into(),
         ));
     }
     Ok((channel, prompt.to_string()))
@@ -536,12 +531,12 @@ const HELP_TOPICS: &[(&[&str], &[&str])] = &[
     ]),
     (&["ask"], &["/ask <question>", "Asks your AI provider. Only you see the answer."]),
     (&["ai"], &[
-        "/ai [party|team|all] <prompt>",
+        "/ai [party|pregame|team|all] <prompt>",
         "Writes a line with your AI provider: posted to the room you name,",
         "or shown only to you without one.",
     ]),
     (&["ascii"], &[
-        "/ascii [party|team|all] <text>",
+        "/ascii [party|pregame|team|all] <text>",
         "Big block letters: posted to the room you name, or a private preview.",
     ]),
     (&["dodge"], &["/dodge", "Leaves agent select. Only runs when whispered to me."]),
@@ -560,7 +555,7 @@ const HELP_OVERVIEW: &[&str] = &[
     "Chat: /send /ask /ai /ascii",
     "Party: /party join|leave /code create /dodge",
     "Presence: $online $offline $mobile $status",
-    "In party/team/all chat: /tran /who /met /rr /last /help and $ commands.",
+    "In party/pregame/team/all chat: /tran /who /met /rr /last /help and $ commands.",
     "Details: /help <command>, e.g. /help tran",
 ];
 
@@ -1700,6 +1695,11 @@ mod tests {
             (None, "say gg".into())
         );
         assert!(parse_ai_command(".ai team").is_err());
+        assert_eq!(
+            parse_ai_command("/ai pregame hype us up").unwrap(),
+            (Some(ChatChannel::Pregame), "hype us up".into())
+        );
+        assert!(parse_ai_command("/ai pregame").is_err());
         assert_eq!(
             parse_ask_command(".ask  counter Raze? ").unwrap(),
             "counter Raze?"
