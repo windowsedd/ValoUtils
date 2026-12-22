@@ -1,6 +1,6 @@
 [package]
 name = "valoutils"
-version = "1.0.21"
+version = "1.0.22"
 description = "A app that provides extra tools for Valorant"
 authors = ["windowsedd"]
 license = "MIT"
