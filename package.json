@@ -8,9 +8,9 @@
 	"scripts": {
 		"dev": "tauri dev",
 		"dev:vite": "vite",
-		"build:vite": "tsc && vite build",
+		"build:vite": "tsc && bun scripts/clean-dist.ts && vite build",
 		"tauri": "tauri",
-		"build": "tsc && vite build && tauri build",
+		"build": "tauri build",
 		"release": "bun run build",
 		"version": "bun scripts/release-version.ts",
 		"version:check": "bun scripts/release-version.ts --check",

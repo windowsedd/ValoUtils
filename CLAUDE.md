@@ -179,7 +179,8 @@ asks for them. Rust toolchain (stable, MSVC) required for the backend.
 
 ```bash
 bun run dev          # tauri dev: Vite dev server + cargo run with hot-reload
-bun run build        # tsc + vite build + tauri build (NSIS installer)
+bun run build        # tauri build (NSIS installer); it runs build:vite first:
+                     # tsc + scripts/clean-dist.ts (empties dist/) + vite build
 
 bun test             # frontend + integration tests (bun:test)
 cargo check          # (in src-tauri/) fast Rust typecheck
