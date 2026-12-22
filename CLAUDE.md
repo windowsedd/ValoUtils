@@ -735,7 +735,8 @@ Live Game's banner (`live-scout-table.tsx`) shows map splash, phase and mode, th
 agent-select countdown or round and score, allies/enemies locked, parties, and
 both teams' average rank on one bar; Matchup and Refresh sit in it. Allies in
 agent select get a `LockStatus` badge (⚡ Instalock · N s, ✓ Locked · N s,
-Hovering with the agent faded, Choosing…). Live Game uses `PageTabs` in
+Hovering with the agent faded, Choosing…). In the match, allies whose lock ValoUtils saw keep
+that badge (the coregame snapshot carries the same match's lock `events`). Live Game uses `PageTabs` in
 agent select and in a match: Players (banner and roster at full width) and Lock
 order with the allied lock count (`alliedLockEvents`; last tab kept as
 `valoutils.live.tab`), outside a match only Players. Lock order lists the

@@ -137,14 +137,16 @@ const useSecondsLeft = (endsAt: number | undefined) => {
 };
 
 /**
- * An ally's state in agent select. Riot sends whether they've locked, never
- * when, so the time is from ValoUtils' first sight of the lock (checked every
- * 2 s); a lock it couldn't time says "Locked" and why in its tooltip.
+ * An ally's state in agent select, and in the match how fast they locked. Riot
+ * sends whether they've locked, never when, so the time is from ValoUtils'
+ * first sight of the lock (checked every 2 s); a lock it couldn't time says
+ * "Locked" and why in its tooltip.
  */
-const LockStatus = ({ player, lock }: { player: LivePlayer; lock?: LiveGameEvent }) => {
+export const LockStatus = ({ player, lock }: { player: LivePlayer; lock?: LiveGameEvent }) => {
 	const { t } = useTranslation();
 	const chip = "inline-flex shrink-0 items-center gap-1 rounded-[5px] border px-1.5 py-px text-[10px] font-semibold";
-	if (player.selection === "locked") {
+	// In the match Riot sends no selection; the agent-select lock event carries over.
+	if (player.selection === "locked" || (!player.selection && lock)) {
 		const seconds = typeof lock?.afterMs === "number" ? Math.round(lock.afterMs / 1000) : null;
 		if (lock?.fast) {
 			return (
@@ -653,7 +655,8 @@ export const LiveScoutTable = ({ snapshot, assets, recent, refreshing, refreshEr
 									inMatch={inMatch}
 									agentFallback={agentFallback}
 									encounters={encounters}
-									showLock={isPregame && player.teamId === "Ally"}
+									// Agent select: every ally. In the match: allies whose lock was seen.
+									showLock={isPregame ? player.teamId === "Ally" : lockByPlayer.has(player.puuid.toLowerCase())}
 									lock={lockByPlayer.get(player.puuid.toLowerCase())}
 								/>
 							))}
