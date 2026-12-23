@@ -72,6 +72,58 @@ pub async fn debug_save_json(args: Vec<Value>, app: AppHandle) -> Value {
     }
 }
 
+/// Asks where to save a PNG (`args: [file name, base64 data]`) and writes it.
+/// `canceled` when the dialog was closed.
+#[tauri::command]
+pub async fn save_png(args: Vec<Value>, app: AppHandle) -> Value {
+    let filename = arg(&args, 0).unwrap_or_else(|| "image.png".into());
+    let Some(png) = args.get(1).and_then(Value::as_str).and_then(decode_png) else {
+        return json!({ "success": false, "error": "Not a PNG image." });
+    };
+    save_file(&app, &filename, ("PNG", "png"), png).await
+}
+
+/// Like [`save_png`] for a text HTML page (`args: [file name, html]`).
+#[tauri::command]
+pub async fn save_html(args: Vec<Value>, app: AppHandle) -> Value {
+    let filename = arg(&args, 0).unwrap_or_else(|| "page.html".into());
+    let Some(html) = arg(&args, 1).filter(|html| !html.is_empty()) else {
+        return json!({ "success": false, "error": "Nothing to save." });
+    };
+    save_file(&app, &filename, ("HTML", "html"), html.into_bytes()).await
+}
+
+/// Shows the save dialog for one file type (name, extension) and writes `contents`.
+async fn save_file(app: &AppHandle, filename: &str, (kind, extension): (&str, &str), contents: Vec<u8>) -> Value {
+    use tauri_plugin_dialog::DialogExt;
+
+    let Some(file_path) = app
+        .dialog()
+        .file()
+        .set_file_name(filename)
+        .add_filter(kind, &[extension])
+        .blocking_save_file()
+    else {
+        return json!({ "success": false, "canceled": true });
+    };
+    let path = match file_path.into_path() {
+        Ok(path) => path,
+        Err(error) => return json!({ "success": false, "error": error.to_string() }),
+    };
+    match tokio::fs::write(&path, contents).await {
+        Ok(()) => json!({ "success": true, "filePath": path.to_string_lossy() }),
+        Err(error) => json!({ "success": false, "error": error.to_string() }),
+    }
+}
+
+fn decode_png(data: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()
+        .filter(|bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+}
+
 #[tauri::command]
 pub fn analytics_track(args: Vec<Value>, app: AppHandle) -> String {
     let Some(event) = arg(&args, 0) else {
@@ -160,4 +212,16 @@ pub fn config_set(args: Vec<Value>, store: State<ConfigStore>) -> Value {
         );
     }
     json!({ "success": true, "key": key })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_base64_png_data_is_accepted() {
+        assert_eq!(decode_png("iVBORw0KGgo="), Some(b"\x89PNG\r\n\x1a\n".to_vec()));
+        assert!(decode_png("aGVsbG8=").is_none());
+        assert!(decode_png("not base64").is_none());
+    }
 }

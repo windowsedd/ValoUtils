@@ -78,6 +78,43 @@ pub async fn ai_test() -> Value {
         Err(error) => failure(error),
     }
 }
+
+/// The app language to answer in, from the second argument.
+fn reply_language(args: &[Value]) -> &'static str {
+    match args.get(1).and_then(Value::as_str) {
+        Some("Korean") => "Korean",
+        Some("Traditional Chinese") => "Traditional Chinese",
+        _ => "English",
+    }
+}
+
+/// Summarizes one saved match chat and explains its slang and foreign phrases.
+/// `args: [transcript, language]`; the transcript names players only by side
+/// and agent (`src/pages/chat/chat-summary.ts`).
+#[tauri::command]
+pub async fn ai_chat_summarize(args: Vec<Value>) -> Value {
+    let Some(transcript) = args
+        .first()
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty() && s.chars().count() <= 20_000)
+    else {
+        return json!({"success":false,"error":"Invalid chat transcript (maximum 20,000 characters).","code":"invalidInput"});
+    };
+    let system = ai::prompts::CHAT_SUMMARY.replace("{language}", reply_language(&args));
+    let prompt = ai::prompts::chat_summary_request(transcript);
+    match ai::complete(AiRequest {
+        system: &system,
+        prompt: &prompt,
+        max_tokens: 1_200,
+        timeout: ai::REQUEST_TIMEOUT,
+    })
+    .await
+    {
+        Ok(text) => json!({"success":true,"text":text}),
+        Err(error) => failure(error),
+    }
+}
+
 #[tauri::command]
 pub async fn ai_match_analyze(args: Vec<Value>) -> Value {
     let Some(context) = args
@@ -87,12 +124,7 @@ pub async fn ai_match_analyze(args: Vec<Value>) -> Value {
     else {
         return json!({"success":false,"error":"Invalid match context (maximum 20,000 characters).","code":"invalidInput"});
     };
-    let language = match args.get(1).and_then(Value::as_str) {
-        Some("Korean") => "Korean",
-        Some("Traditional Chinese") => "Traditional Chinese",
-        _ => "English",
-    };
-    let system = ai::prompts::MATCH_COACH.replace("{language}", language);
+    let system = ai::prompts::MATCH_COACH.replace("{language}", reply_language(&args));
     let prompt = ai::prompts::match_request(context);
     match ai::complete(AiRequest {
         system: &system,

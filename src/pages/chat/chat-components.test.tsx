@@ -245,6 +245,32 @@ describe("Chat components", () => {
 		expect(markup.indexOf(">hello<")).toBeLessThan(markup.indexOf("translated hello"));
 	});
 
+	test("all chat puts allies on your side and enemies opposite, both tagged", () => {
+		const render = (kind: "ally" | "enemy") =>
+			renderToStaticMarkup(
+				<ChatThread
+					conversationId="all-cid"
+					title="All"
+					subtitle="All"
+					messages={[message("one", "gg", "1000")]}
+					systemLines={[]}
+					historyLoading={false}
+					historyError={null}
+					translatedByMessageId={{}}
+					translationErrorByMessageId={{}}
+					translatingMessageId={null}
+					labels={threadLabels}
+					onRetryHistory={() => {}}
+					onTranslate={() => {}}
+					describeSender={() => ({ name: "Duo#NA1", agentLabel: "", agentIcon: null, side: { kind, label: kind } })}
+				/>,
+			);
+		expect(render("ally")).toContain("group flex gap-2.5 flex-row-reverse");
+		expect(render("ally")).toContain(">ally<");
+		expect(render("enemy")).toContain("group flex gap-2.5 justify-start");
+		expect(render("enemy")).toContain(">enemy<");
+	});
+
 	test("composer is multiline and reports unavailable state", () => {
 		const markup = renderToStaticMarkup(
 			<ChatComposer

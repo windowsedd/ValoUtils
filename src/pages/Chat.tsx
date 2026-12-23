@@ -32,7 +32,10 @@ import { useValorantRunning } from "./chat/use-valorant-running";
 import { ChatThreadSkeleton } from "./chat/chat-skeleton";
 import valoUtilsIcon from "../../src-tauri/icons/icon.png";
 import { PlayerCardAvatar } from "./chat/player-card-avatar";
-import { savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSpeakerRoster } from "./chat/saved-match-history";
+import { savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSenderOutsideParty, savedSenderSide, savedSpeakerRoster } from "./chat/saved-match-history";
+import { buildChatTranscript } from "./chat/chat-summary";
+import { exportFileName, type ExportPlayer } from "./chat/chat-export";
+import { ChatSummaryCard, SavedChatTools, useChatSummary } from "./chat/saved-chat-tools";
 import { ChatHistoryPanel } from "./chat/chat-history-panel";
 import { SavedMatchScoreboard } from "./chat/saved-match-scoreboard";
 import { useSavedHistoryAccounts } from "./chat/use-saved-history-accounts";
@@ -188,9 +191,10 @@ const Chat = () => {
 		history.names[history.owner.toLowerCase()] ||
 		(historyOwner?.puuid === ownerPuuid && history.owner === ownerPuuid ? historyOwner.name : "");
 	const historyMessages = savedMatchMessages(savedMatch, historyRoom);
+	const savedSides = useMemo(() => savedMatchSpeakers(savedMatch), [savedMatch]);
 	const savedRoster = useMemo(
-		() => savedSpeakerRoster(savedMatchSpeakers(savedMatch), history.names),
-		[savedMatch, history.names],
+		() => savedSpeakerRoster(savedSides, history.names),
+		[savedSides, history.names],
 	);
 	const [maps, setMaps] = useState<Map<string, MapAsset> | null>(null);
 	useEffect(() => {
@@ -292,14 +296,20 @@ const Chat = () => {
 		const identity = chatSenderIdentity(message, viewingSaved ? savedRoster : roster);
 		const agent = identity.agentId ? agents.get(identity.agentId) : undefined;
 		const agentName = localize(agent?.name);
-		// Only All chat mixes both teams; saved matches have no live roster.
-		const side = viewChannel === "all" && !viewingSaved ? chatSenderSide(message, livePlayers) : null;
+		// Only All chat mixes both teams. Saved lines use the sides saved with the match.
+		const side =
+			viewChannel !== "all"
+				? null
+				: viewingSaved
+					? savedSenderSide(message, savedSides)
+					: chatSenderSide(message, livePlayers);
 		return {
 			side: side ? { kind: side, label: t(side === "ally" ? "chat.ally" : "chat.enemy") } : null,
 			name: identity.name || agentName || t("chat.unknownPlayer"),
 			agentLabel: !identity.onRoster ? "" : agentName || t("chat.noAgent"),
 			agentIcon: agent?.icon ?? null,
 			cardId: identity.cardId,
+			outsideParty: viewingSaved && savedSenderOutsideParty(message, savedSides),
 		};
 	};
 	const formatRound = (round: ChatRound) => {
@@ -416,12 +426,38 @@ const Chat = () => {
 		sent: t("chat.sent"),
 	};
 
+	const agentNameOf = (agentId: string) => localize(agents.get(agentId)?.name);
+	const exportPlayers: ExportPlayer[] = [
+		...savedSides.map((speaker) => ({
+			name: savedRoster.get(speaker.puuid)?.name ?? speaker.name,
+			label: agentNameOf(speaker.agentId) || t("chat.exportHiddenName"),
+			outsideParty: speaker.inMyParty === false,
+		})),
+		// You, in matches whose details aren't in yet.
+		{ name: historyOwnerName, label: agentNameOf(savedMatch?.details?.agentId ?? "") || t("chat.exportHiddenName"), outsideParty: false },
+	];
+	const savedChatRef = useRef<HTMLDivElement | null>(null);
+	const savedMapName = localize(savedMap?.name);
+	const chatSummary = useChatSummary(`${savedMatch?.matchUuid ?? ""}:${historyRoom}`, () => {
+		const details = savedMatch?.details;
+		const facts = [
+			savedMapName && `Map: ${savedMapName}`,
+			details && details.won !== null && `Final score (You - Enemy): ${details.roundsWon}-${details.roundsLost}`,
+			`Room: ${historyRoom === "all" ? "All chat (both teams)" : "Team chat (allies only)"}`,
+		];
+		return buildChatTranscript(
+			historyMessages,
+			savedSides,
+			agentNameOf,
+			facts.filter(Boolean).join(" · "),
+		);
+	});
 	const historyView = !savedMatch ? (
 		<div className="flex min-h-0 flex-1 items-center justify-center px-8 text-center text-[12px] leading-5 text-(--text-muted)">
 			{t("chat.noSavedMatches")}
 		</div>
 	) : (
-		<div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
+		<div ref={savedChatRef} className="flex min-h-0 flex-1 flex-col px-3 pt-3">
 			<SavedMatchHeader
 				details={savedMatch.details}
 				map={savedMap}
@@ -454,7 +490,19 @@ const Chat = () => {
 				onChange={setHistoryTab}
 				counts={savedCounts}
 				labels={{ team: t("chat.teamChatTab"), all: t("chat.allChatTab"), scoreboard: t("chat.matchDetailsTab") }}
+				actions={
+					historyTab !== "scoreboard" && (
+						<SavedChatTools
+							source={savedChatRef}
+							fileName={exportFileName(savedMapName, savedMatch.details?.startMillis || savedMatch.updatedAt)}
+							players={exportPlayers}
+							summary={chatSummary}
+							disabled={historyMessages.length === 0}
+						/>
+					)
+				}
 			/>
+			{historyTab !== "scoreboard" && <ChatSummaryCard summary={chatSummary} />}
 			{historyTab === "scoreboard" ? (
 				<SavedMatchScoreboard key={savedMatch.matchUuid} matchUuid={savedMatch.matchUuid} ownerPuuid={history.owner} />
 			) : (

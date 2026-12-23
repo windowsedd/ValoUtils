@@ -36,6 +36,9 @@ export const savedMatchSpeakers = (match: SavedChatMatch | null | undefined): Sa
       puuid,
       name: speaker.name || known?.name || "",
       agentId: speaker.agentId || known?.agentId || "",
+      ally: speaker.ally ?? known?.ally,
+      // Either source saying yes is enough: exports use this to hide names.
+      inMyParty: known?.inMyParty || (speaker.inMyParty ?? known?.inMyParty),
     });
   }
   return [...byPuuid.values()];
@@ -96,21 +99,46 @@ export const matchOutcome = (details: SavedMatchDetails | null | undefined): Mat
   return details.roundsWon === details.roundsLost ? "draw" : "loss";
 };
 
+const savedSpeakerOf = (message: ChatMessage, speakers: readonly SavedSpeaker[]) => {
+  const id = message.sender.split("@")[0]!.toLowerCase();
+  return speakers.find(speaker => speaker.puuid === id);
+};
+
+/** True only when the sender is known not to have been in your party. */
+export const savedSenderOutsideParty = (message: ChatMessage, speakers: readonly SavedSpeaker[]): boolean =>
+  savedSpeakerOf(message, speakers)?.inMyParty === false;
+
+/** Ally or enemy for a saved line's sender; null when their team isn't known. */
+export const savedSenderSide = (
+  message: ChatMessage,
+  speakers: readonly SavedSpeaker[],
+): "ally" | "enemy" | null => {
+  const ally = savedSpeakerOf(message, speakers)?.ally;
+  return ally === undefined ? null : ally ? "ally" : "enemy";
+};
+
+/**
+ * False when match-details still has something to add: no speakers yet, or
+ * (saved by an older version) speakers without their side or party.
+ */
+const hasFullDetails = (match: SavedChatMatch): boolean =>
+  match.details?.speakers?.every(speaker => speaker.ally !== undefined && speaker.inMyParty !== undefined) ?? false;
+
 /** Saved matches with details fetched this session filled in, until the JSON copy arrives. */
 export const withFetchedDetails = (
   matches: readonly SavedChatMatch[],
   fetched: ReadonlyMap<string, SavedMatchDetails>,
 ): SavedChatMatch[] =>
   matches.map(match => {
-    // Details saved before speakers were kept are replaced by a fresh lookup.
-    const details = match.details?.speakers ? match.details : (fetched.get(match.matchUuid) ?? match.details);
+    // Details saved before speakers, their sides or parties were kept are replaced by a fresh lookup.
+    const details = hasFullDetails(match) ? match.details : (fetched.get(match.matchUuid) ?? match.details);
     return details && details !== match.details ? { ...match, details } : match;
   });
 
 /** Saved matches still missing details, newest saves first. */
 export const matchesNeedingDetails = (matches: readonly SavedChatMatch[]): string[] =>
   matches
-    .filter(match => !match.details?.speakers)
+    .filter(match => !hasFullDetails(match))
     .sort((a, b) => b.updatedAt - a.updatedAt || a.matchUuid.localeCompare(b.matchUuid))
     .map(match => match.matchUuid);
 

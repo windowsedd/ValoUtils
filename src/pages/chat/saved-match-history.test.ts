@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isLikelyDodged, matchesNeedingDetails, matchOutcome, relativeDay, savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSenderName, savedSpeakerRoster, summarizeSavedMatch, withFetchedDetails } from "./saved-match-history";
+import { isLikelyDodged, matchesNeedingDetails, matchOutcome, relativeDay, savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSenderName, savedSenderOutsideParty, savedSenderSide, savedSpeakerRoster, summarizeSavedMatch, withFetchedDetails } from "./saved-match-history";
 import type { ChatMessage, SavedChatMatch, SavedMatchDetails } from "@/types/chat";
 
 const match: SavedChatMatch = {
@@ -121,4 +121,36 @@ test("speakers captured in the match name senders offline; match details fill in
   };
   expect(savedMatchSpeakers(withDetails)).toEqual([{ puuid: "abc", name: "Duo#NA1", agentId: "agent-1" }]);
   expect(savedMatchSpeakers(undefined)).toEqual([]);
+});
+
+test("saved All chat lines know their side, and older matches without it are looked up once more", () => {
+  const withSpeakers = (ally?: boolean): SavedChatMatch => ({
+    ...older,
+    details: { ...details(true, 13, 9), speakers: [{ puuid: "enemy", name: "Enemy#1", agentId: "", ally, inMyParty: false }] },
+  });
+  const gg = older.messages[1]!;
+  expect(savedSenderSide(gg, savedMatchSpeakers(withSpeakers(false)))).toBe("enemy");
+  expect(savedSenderSide(gg, savedMatchSpeakers(withSpeakers(true)))).toBe("ally");
+  expect(savedSenderSide(gg, savedMatchSpeakers(withSpeakers()))).toBeNull();
+
+  expect(matchesNeedingDetails([withSpeakers(false)])).toEqual([]);
+  expect(matchesNeedingDetails([withSpeakers()])).toEqual(["m1"]);
+
+  const fresh = withSpeakers(false).details!;
+  expect(withFetchedDetails([withSpeakers()], new Map([["m1", fresh]]))[0]!.details).toBe(fresh);
+});
+
+test("a sender only counts as outside your party when match details say so", () => {
+  const gg = older.messages[1]!;
+  const speaker = (inMyParty?: boolean) => ({ puuid: "enemy", name: "Enemy#1", agentId: "", ally: true, inMyParty });
+  const outside = (live?: boolean, fetched?: boolean) =>
+    savedSenderOutsideParty(gg, savedMatchSpeakers({
+      ...older, speakers: [speaker(live)], details: { ...details(true, 13, 9), speakers: [speaker(fetched)] },
+    }));
+  expect(outside(undefined, false)).toBe(true);
+  expect(outside(undefined, true)).toBe(false);
+  expect(outside(true, false)).toBe(false);
+  expect(outside()).toBe(false);
+  expect(savedSenderOutsideParty(gg, [])).toBe(false);
+  expect(matchesNeedingDetails([{ ...older, details: { ...details(true, 13, 9), speakers: [speaker()] } }])).toEqual(["m1"]);
 });

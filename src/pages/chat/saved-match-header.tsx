@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { LuCheck, LuLink, LuTrash2 } from "react-icons/lu";
 import type { SavedMatchDetails } from "@/types/chat";
@@ -127,9 +127,9 @@ export const SavedMatchHeader = ({
 							})}
 						</span>
 					)}
-					<span className="truncate">{speakers.length > 0 ? spokeText : ""}</span>
+					<span data-speaker-names="" className="truncate">{speakers.length > 0 ? spokeText : ""}</span>
 				</div>
-				<div className="flex shrink-0 items-center gap-1.5">
+				<div data-export-skip="" className="flex shrink-0 items-center gap-1.5">
 					<button
 						type="button"
 						onClick={() => {
@@ -163,11 +163,14 @@ export const SavedMatchTabs = ({
 	onChange,
 	counts,
 	labels,
+	actions,
 }: {
 	value: SavedMatchTab;
 	onChange: (tab: SavedMatchTab) => void;
 	counts: { team: number; all: number };
 	labels: Record<SavedMatchTab, string>;
+	/** Buttons at the right of the tabs. */
+	actions?: ReactNode;
 }) => {
 	const tabs: SavedMatchTab[] = ["team", "all", "scoreboard"];
 	const groupId = useId();
@@ -192,7 +195,8 @@ export const SavedMatchTabs = ({
 
 	return (
 		<LayoutGroup id={groupId}>
-			<div role="tablist" aria-label={labels.scoreboard} className="flex shrink-0 gap-5 border-b border-(--line) px-1">
+			<div className="flex shrink-0 items-center justify-between gap-3 border-b border-(--line) px-1">
+			<div role="tablist" aria-label={labels.scoreboard} className="flex gap-5">
 				{tabs.map((tab, index) => {
 					const active = value === tab;
 					const count = tab === "scoreboard" ? null : counts[tab];
@@ -236,6 +240,8 @@ export const SavedMatchTabs = ({
 						</button>
 					);
 				})}
+			</div>
+			{actions}
 			</div>
 		</LayoutGroup>
 	);

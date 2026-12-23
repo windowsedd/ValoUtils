@@ -77,8 +77,10 @@ export type ChatThreadSender = {
 	cardId?: string | null;
 	/** Fit the icon instead of cropping it (logos rather than portraits). */
 	iconContain?: boolean;
-	/** All chat: which side the sender plays on, with its label. */
+	/** All chat: which side the sender plays on, with its label. Allies sit on your side of the thread. */
 	side?: { kind: "ally" | "enemy"; label: string } | null;
+	/** Saved chat: known not to have queued with you, so "hide my party" may show the name. */
+	outsideParty?: boolean;
 };
 
 /** Ally blue / enemy red, as in-game all chat colours them. */
@@ -262,6 +264,8 @@ export const ChatThread = ({
 						const translationError = translationErrorByMessageId[key];
 						const sender = message.isSelf ? null : (describeSender?.(message) ?? null);
 						const name = sender?.name || message.senderName || message.sender;
+						const isAlly = sender?.side?.kind === "ally";
+						const onRight = message.isSelf || isAlly;
 
 						return (
 							<Fragment key={`${message.conversationId}:${message.id}`}>
@@ -270,7 +274,10 @@ export const ChatThread = ({
 									role="separator"
 									className={`flex items-center gap-3 text-[10px] font-medium text-(--text-muted) before:h-px before:flex-1 before:bg-(--line) after:h-px after:flex-1 after:bg-(--line) ${index === 0 ? "mb-4" : "mb-4 mt-6"}`}
 								>
-									<span>{labels.formatDay(dayDivider)}</span>
+									{/* "Yesterday" would go stale in an exported image, so it carries the date too. */}
+									<span data-export-text={new Date(dayDivider).toLocaleDateString(undefined, { dateStyle: "medium" })}>
+										{labels.formatDay(dayDivider)}
+									</span>
 								</div>
 							)}
 							{index === 0 && notice && (
@@ -285,7 +292,7 @@ export const ChatThread = ({
 								</div>
 							)}
 							<article
-								className={`group flex gap-2.5 ${message.isSelf ? "justify-end" : "justify-start"} ${opensGroup ? (index === 0 || roundDivider || dayDivider != null ? "" : "mt-4") : "mt-1"}`}
+								className={`group flex gap-2.5 ${message.isSelf ? "justify-end" : isAlly ? "flex-row-reverse" : "justify-start"} ${opensGroup ? (index === 0 || roundDivider || dayDivider != null ? "" : "mt-4") : "mt-1"}`}
 							>
 								{sender &&
 									(opensGroup ? (
@@ -293,30 +300,32 @@ export const ChatThread = ({
 									) : (
 										<span aria-hidden="true" className="w-9 shrink-0" />
 									))}
-								<div className={`flex min-w-0 max-w-[78%] flex-col ${message.isSelf ? "items-end" : "items-start"}`}>
+								<div className={`flex min-w-0 max-w-[78%] flex-col ${onRight ? "items-end" : "items-start"}`}>
 									{opensGroup && !message.isSelf && (
 										<p className="mb-1 flex max-w-full items-baseline gap-1.5">
-											<span className="truncate text-[12px] font-semibold text-(--text-primary)">{name}</span>
+											<span data-sender-name={sender?.outsideParty ? "outside-party" : ""} className="truncate text-[12px] font-semibold text-(--text-primary)">{name}</span>
 											{sender?.side && <SideTag side={sender.side} />}
 											{sender?.agentLabel && (
-												<span className="shrink-0 text-[10px] uppercase tracking-wide text-(--text-muted)">
+												<span data-sender-agent="" className="shrink-0 text-[10px] uppercase tracking-wide text-(--text-muted)">
 													{sender.agentLabel}
 												</span>
 											)}
 										</p>
 									)}
-									<div className={`flex min-w-0 max-w-full items-end gap-1.5 ${message.isSelf ? "flex-row-reverse" : ""}`}>
+									<div className={`flex min-w-0 max-w-full items-end gap-1.5 ${onRight ? "flex-row-reverse" : ""}`}>
 										<div
 											className={`min-w-0 border px-3.5 py-2.5 ${
+												onRight ? "rounded-[11px_4px_11px_11px]" : "rounded-[4px_11px_11px_11px]"
+											} ${
 												message.isSelf
-													? "rounded-[11px_4px_11px_11px] border-(--accent-border) bg-(--accent-soft)"
-													: "rounded-[4px_11px_11px_11px] border-(--border) bg-(--control)"
+													? "border-(--accent-border) bg-(--accent-soft)"
+													: "border-(--border) bg-(--control)"
 											}`}
 										>
 											{isBlockArt(message.body) ? (
 												<BlockArt body={message.body} />
 											) : (
-												<p className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-5 text-(--text-primary)">
+												<p data-export-body="" className="whitespace-pre-wrap wrap-anywhere text-[13px] leading-5 text-(--text-primary)">
 													{message.body}
 												</p>
 											)}
@@ -324,6 +333,7 @@ export const ChatThread = ({
 										{!isBlockArt(message.body) && (
 										<button
 											type="button"
+											data-export-skip=""
 											onClick={() => onTranslate(message)}
 											disabled={Boolean(translatingMessageId)}
 											aria-label={labels.translate}
@@ -344,13 +354,13 @@ export const ChatThread = ({
 										</button>
 										)}
 										{/* Time beside the bubble on hover, so it reserves no row of its own. */}
-										<span className="mb-1.5 shrink-0 whitespace-nowrap text-[10px] text-(--text-muted) opacity-0 transition-opacity duration-150 [font-variant-numeric:tabular-nums] group-hover:opacity-100 group-focus-within:opacity-100">
+										<span data-export-show="" className="mb-1.5 shrink-0 whitespace-nowrap text-[10px] text-(--text-muted) opacity-0 transition-opacity duration-150 [font-variant-numeric:tabular-nums] group-hover:opacity-100 group-focus-within:opacity-100">
 											{formatClock(message.timestamp)}
-											{message.isSelf && labels.sent ? ` · ${labels.sent}` : ""}
+											{message.isSelf && labels.sent ? <span data-export-skip=""> · {labels.sent}</span> : null}
 										</span>
 									</div>
 									{translated && (
-										<p className="mt-2 max-w-95 wrap-anywhere border-l-2 border-(--accent-border) pl-2.5 text-[12px] leading-5 text-(--text-secondary)">
+										<p data-export-body="" className="mt-2 max-w-95 wrap-anywhere border-l-2 border-(--accent-border) pl-2.5 text-[12px] leading-5 text-(--text-secondary)">
 											{translated}
 										</p>
 									)}

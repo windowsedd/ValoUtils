@@ -155,11 +155,12 @@ fn live_roster(snapshot: &Value) -> Option<LiveRoster> {
     let text = |player: &Value, key: &str| {
         player.get(key).and_then(Value::as_str).unwrap_or_default().trim().to_string()
     };
-    let players = snapshot
-        .get("players")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+    let roster = || snapshot.get("players").and_then(Value::as_array).into_iter().flatten();
+    let own_team = roster()
+        .find(|player| player.get("isSelf").and_then(Value::as_bool).unwrap_or(false))
+        .map(|player| text(player, "teamId"))
+        .unwrap_or_default();
+    let players = roster()
         .filter_map(|player| {
             let puuid = text(player, "puuid").to_ascii_lowercase();
             if puuid.is_empty() {
@@ -173,7 +174,10 @@ fn live_roster(snapshot: &Value) -> Option<LiveRoster> {
                 (false, false) => format!("{game_name}#{tag}"),
             };
             let agent_id = text(player, "characterId").to_ascii_lowercase();
-            (!name.is_empty() || !agent_id.is_empty()).then_some(SavedSpeaker { puuid, name, agent_id })
+            let ally = same_id(&own_team, &text(player, "teamId"));
+            // Live Game can miss a party member, so only a yes counts; match-details says no.
+            let in_my_party = player.get("inMyParty").and_then(Value::as_bool).filter(|yes| *yes);
+            (!name.is_empty() || !agent_id.is_empty()).then_some(SavedSpeaker { puuid, name, agent_id, ally, in_my_party })
         })
         .collect();
     Some(LiveRoster { match_uuid, players })
@@ -198,6 +202,14 @@ fn remember_speaker(speakers: &mut Vec<SavedSpeaker>, player: &SavedSpeaker) -> 
     }
     if !player.agent_id.is_empty() && known.agent_id != player.agent_id {
         known.agent_id = player.agent_id.clone();
+        changed = true;
+    }
+    if player.ally.is_some() && known.ally != player.ally {
+        known.ally = player.ally;
+        changed = true;
+    }
+    if player.in_my_party.is_some() && known.in_my_party != player.in_my_party {
+        known.in_my_party = player.in_my_party;
         changed = true;
     }
     changed
@@ -234,6 +246,19 @@ pub struct SavedSpeaker {
     name: String,
     /// Lowercase agent UUID.
     agent_id: String,
+    /// On the saved account's team. `None` when a team is unknown, and in
+    /// history saved before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ally: Option<bool>,
+    /// Queued with the saved account (true for the account itself), so an
+    /// export can hide party members. `None` when unknown. No party ID is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    in_my_party: Option<bool>,
+}
+
+/// Whether two team or party IDs are the same; `None` when either is unknown.
+fn same_id(own: &str, other: &str) -> Option<bool> {
+    (!own.is_empty() && !other.is_empty()).then(|| own == other)
 }
 
 /// The PUUID part of a chat `sender`, lowercased.
@@ -279,6 +304,7 @@ fn summarize(details: &Value, owner: &str) -> Option<MatchDetails> {
                 .is_some_and(|subject| !owner.is_empty() && subject.eq_ignore_ascii_case(owner))
         });
     let team_id = me.map(|player| text(player, "teamId")).unwrap_or_default();
+    let party_id = me.map(|player| text(player, "partyId")).unwrap_or_default();
     let teams: Vec<&Value> = details
         .get("teams")
         .and_then(Value::as_array)
@@ -312,7 +338,7 @@ fn summarize(details: &Value, owner: &str) -> Option<MatchDetails> {
             .get("gameStartMillis")
             .and_then(Value::as_u64)
             .unwrap_or(0),
-        // Every player for now; `store_details` keeps only those who spoke.
+        // Every player for now; `store_details` keeps only those who spoke and your party.
         speakers: Some(
             details
                 .get("players")
@@ -335,6 +361,8 @@ fn summarize(details: &Value, owner: &str) -> Option<MatchDetails> {
                         puuid,
                         name,
                         agent_id: text(player, "characterId").to_ascii_lowercase(),
+                        ally: same_id(&team_id, &text(player, "teamId")),
+                        in_my_party: same_id(&party_id, &text(player, "partyId")),
                     })
                 })
                 .collect(),
@@ -402,8 +430,15 @@ impl Archive {
                     details: None,
                     speakers: Vec::new(),
                 });
+            let roster = roster.filter(|roster| roster.match_uuid == saved.match_uuid);
+            // Party members are kept even when silent, so an export can hide their
+            // names where someone else typed them.
+            for member in roster.into_iter().flat_map(|roster| &roster.players) {
+                if member.in_my_party == Some(true) {
+                    changed |= remember_speaker(&mut saved.speakers, member);
+                }
+            }
             let speaker = roster
-                .filter(|roster| roster.match_uuid == saved.match_uuid)
                 .and_then(|roster| {
                     let sender = message.get("sender").and_then(Value::as_str).map(sender_root)?;
                     roster.players.iter().find(|player| player.puuid == sender)
@@ -502,15 +537,25 @@ fn lookup_details(path: &Path, owner: &str, uuid: &str) -> Result<DetailsLookup,
         {
             None => DetailsLookup::NotSaved,
             Some(saved) => match &saved.details {
-                Some(details) if details.speakers.is_some() => DetailsLookup::Saved(details.clone()),
+                // Speakers saved without a side or party need one more lookup to get them.
+                Some(details)
+                    if details
+                        .speakers
+                        .as_ref()
+                        .is_some_and(|speakers| {
+                            speakers.iter().all(|speaker| speaker.ally.is_some() && speaker.in_my_party.is_some())
+                        }) =>
+                {
+                    DetailsLookup::Saved(details.clone())
+                }
                 _ => DetailsLookup::Needed,
             },
         },
     )
 }
 
-/// Adds details to a match still saved for `owner`, keeping only the speakers
-/// who wrote a saved line, and returns what was stored. `None` (and nothing
+/// Adds details to a match still saved for `owner`, keeping only the players
+/// who wrote a saved line or were in the owner's party, and returns what was stored. `None` (and nothing
 /// written) when Clear or another account removed it while the request ran.
 fn store_details(
     path: &Path,
@@ -535,7 +580,7 @@ fn store_details(
         .collect();
     let mut details = details.clone();
     if let Some(speakers) = details.speakers.as_mut() {
-        speakers.retain(|speaker| senders.contains(&speaker.puuid));
+        speakers.retain(|speaker| speaker.in_my_party == Some(true) || senders.contains(&speaker.puuid));
     }
     if saved.details.as_ref() != Some(&details) {
         saved.details = Some(details.clone());
@@ -793,15 +838,15 @@ mod tests {
     #[test]
     fn live_roster_keeps_names_and_agents_but_hides_incognito_names() {
         let roster = live_roster(&snapshot("coregame", &MATCH.to_uppercase(), json!([
-            {"puuid": SPEAKER.to_uppercase(), "gameName": "Duo", "tagLine": "NA1", "characterId": "AGENT-1"},
-            {"puuid": "p2", "gameName": "Hidden", "tagLine": "X", "incognito": true, "characterId": "agent-2"},
+            {"puuid": SPEAKER.to_uppercase(), "gameName": "Duo", "tagLine": "NA1", "characterId": "AGENT-1", "teamId": "Red", "isSelf": true, "inMyParty": true},
+            {"puuid": "p2", "gameName": "Hidden", "tagLine": "X", "incognito": true, "characterId": "agent-2", "teamId": "Blue", "inMyParty": false},
             {"puuid": "p3", "gameName": "", "characterId": null},
         ])))
         .unwrap();
         assert_eq!(roster.match_uuid, MATCH);
         assert_eq!(roster.players, vec![
-            SavedSpeaker { puuid: SPEAKER.into(), name: "Duo#NA1".into(), agent_id: "agent-1".into() },
-            SavedSpeaker { puuid: "p2".into(), name: String::new(), agent_id: "agent-2".into() },
+            SavedSpeaker { puuid: SPEAKER.into(), name: "Duo#NA1".into(), agent_id: "agent-1".into(), ally: Some(true), in_my_party: Some(true) },
+            SavedSpeaker { puuid: "p2".into(), name: String::new(), agent_id: "agent-2".into(), ally: Some(false), in_my_party: None },
         ]);
         assert!(live_roster(&snapshot("party", MATCH, json!([]))).is_none());
         assert!(live_roster(&snapshot("coregame", "not-a-match", json!([]))).is_none());
@@ -817,16 +862,25 @@ mod tests {
         let mut archive = Archive::default();
         assert!(archive.capture("me", &[spoken_by("a", SPEAKER)], Some(&roster)));
         let saved = &archive.accounts["me"][MATCH];
-        assert_eq!(saved.speakers, vec![SavedSpeaker { puuid: SPEAKER.into(), name: "Duo#NA1".into(), agent_id: String::new() }]);
+        assert_eq!(saved.speakers, vec![SavedSpeaker { puuid: SPEAKER.into(), name: "Duo#NA1".into(), agent_id: String::new(), ally: None, in_my_party: None }]);
         assert_eq!(archive.names[SPEAKER], "Duo#NA1");
 
         // A later roster fills the agent in on a line already saved, without blanking the name.
         let mut later = roster.clone();
-        later.players[0] = SavedSpeaker { puuid: SPEAKER.into(), name: String::new(), agent_id: "agent-1".into() };
+        later.players[0] = SavedSpeaker { puuid: SPEAKER.into(), name: String::new(), agent_id: "agent-1".into(), ally: Some(false), in_my_party: Some(true) };
         assert!(archive.capture("me", &[spoken_by("a", SPEAKER)], Some(&later)));
         assert_eq!(archive.accounts["me"][MATCH].speakers[0].name, "Duo#NA1");
         assert_eq!(archive.accounts["me"][MATCH].speakers[0].agent_id, "agent-1");
+        assert_eq!(archive.accounts["me"][MATCH].speakers[0].ally, Some(false));
+        assert_eq!(archive.accounts["me"][MATCH].speakers[0].in_my_party, Some(true));
         assert!(!archive.capture("me", &[spoken_by("a", SPEAKER)], Some(&later)));
+
+        // A silent party member is kept too; a silent stranger isn't.
+        let mut party = roster.clone();
+        party.players[1].in_my_party = Some(true);
+        let mut with_party = Archive::default();
+        with_party.capture("me", &[spoken_by("a", SPEAKER)], Some(&party));
+        assert!(with_party.accounts["me"][MATCH].speakers.iter().any(|speaker| speaker.name == "Quiet#1"));
 
         // Another match's roster is never applied.
         let mut other = roster.clone();
@@ -975,8 +1029,8 @@ mod tests {
             "matchInfo": {"mapId": "/Game/Maps/Ascent/Ascent", "queueID": "competitive",
                 "gameMode": "/Game/GameModes/Bomb/BombGameMode.BombGameMode_C", "gameStartMillis": 1700},
             "players": [
-                {"subject": "ME", "teamId": owner_team, "characterId": "ADD6443A-41BD-E414-F6AD-E58D267F4E95"},
-                {"subject": "them", "teamId": "Red", "characterId": "x"}
+                {"subject": "ME", "teamId": owner_team, "partyId": "party-1", "characterId": "ADD6443A-41BD-E414-F6AD-E58D267F4E95"},
+                {"subject": "them", "teamId": "Red", "partyId": "party-2", "characterId": "x"}
             ],
             "teams": [
                 {"teamId": "Blue", "won": true, "roundsWon": 13},
@@ -996,6 +1050,9 @@ mod tests {
             (Some(true), 13, 9)
         );
         assert_eq!(details.start_millis, 1700);
+        let parties: Vec<_> = details.speakers.iter().flatten().map(|speaker| speaker.in_my_party).collect();
+        assert_eq!(parties, vec![Some(true), Some(false)]);
+        assert!(!serde_json::to_string(&details).unwrap().contains("party-"));
         let lost = summarize(&document("Red"), "me").unwrap();
         assert_eq!(
             (lost.won, lost.rounds_won, lost.rounds_lost),
@@ -1036,7 +1093,7 @@ mod tests {
     }
 
     #[test]
-    fn only_players_who_spoke_are_saved_and_older_details_are_looked_up_again() {
+    fn only_speakers_and_party_are_saved_and_older_details_are_looked_up_again() {
         let dir =
             std::env::temp_dir().join(format!("valoutils-chat-speakers-{}", std::process::id()));
         let path = dir.join("history.json");
@@ -1051,12 +1108,34 @@ mod tests {
         let stored = store_details(&path, "me", MATCH, &details).unwrap().unwrap();
         assert_eq!(
             stored.speakers,
-            Some(vec![SavedSpeaker {
-                puuid: "them".into(),
-                name: "Enemy#NA1".into(),
-                agent_id: "x".into(),
-            }])
+            Some(vec![
+                // Said nothing, but is in the party (the owner).
+                SavedSpeaker {
+                    puuid: "me".into(),
+                    name: String::new(),
+                    agent_id: "add6443a-41bd-e414-f6ad-e58d267f4e95".into(),
+                    ally: Some(true),
+                    in_my_party: Some(true),
+                },
+                SavedSpeaker {
+                    puuid: "them".into(),
+                    name: "Enemy#NA1".into(),
+                    agent_id: "x".into(),
+                    ally: Some(false),
+                    in_my_party: Some(false),
+                },
+            ])
         );
+        assert_eq!(lookup_details(&path, "me", MATCH).unwrap(), DetailsLookup::Saved(stored.clone()));
+        // Speakers saved before their side or party was kept count as missing too.
+        let mut sideless = stored;
+        for speaker in sideless.speakers.iter_mut().flatten() {
+            speaker.in_my_party = None;
+        }
+        let mut archive = read(&path).unwrap();
+        archive.accounts.get_mut("me").unwrap().get_mut(MATCH).unwrap().details = Some(sideless);
+        write(&path, &archive).unwrap();
+        assert_eq!(lookup_details(&path, "me", MATCH).unwrap(), DetailsLookup::Needed);
         // Details saved before speakers were kept count as missing.
         details.speakers = None;
         let mut archive = read(&path).unwrap();
