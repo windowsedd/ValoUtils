@@ -50,6 +50,10 @@ export function useAiConfigured(): boolean {
   }, []);
   return configured;
 }
+/** The app language as the AI prompts name it. */
+export const aiLanguage = (language: string) =>
+  language.startsWith("ko") ? "Korean" : language.startsWith("zh") ? "Traditional Chinese" : "English";
+
 export type AiReply = {
   success: boolean;
   text?: string;

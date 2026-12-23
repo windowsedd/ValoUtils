@@ -108,7 +108,7 @@ export type SavedMatchDetails = {
   roundsWon: number;
   roundsLost: number;
   startMillis: number;
-  /** Riot ID and agent of the players who wrote saved lines. Missing in older history. */
+  /** Riot ID and agent of the players who wrote saved lines, and of your party. Missing in older history. */
   speakers?: SavedSpeaker[];
 };
 
@@ -119,6 +119,10 @@ export type SavedSpeaker = {
   name: string;
   /** Lowercase agent UUID. */
   agentId: string;
+  /** On the saved account's team. Missing when unknown and in older history. */
+  ally?: boolean;
+  /** Queued with the saved account, or that account. Missing when unknown. */
+  inMyParty?: boolean;
 };
 
 export type SavedChatMatch = {

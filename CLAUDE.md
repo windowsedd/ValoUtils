@@ -147,6 +147,9 @@ Rust command conventions:
 | `ai:test` | `ai_test` | Test the selected AI provider |
 | `ai:models` | `ai_models` | Fetch models for the selected provider and credentials |
 | `ai:match-analyze` | `ai_match_analyze` | Analyze anonymized match stats |
+| `ai:chat-summarize` | `ai_chat_summarize` | Summarize a saved match chat and explain slang and foreign phrases (`args: [transcript, language]`) |
+| `save_png` | `save_png` | Save dialog for a PNG (`args: [fileName, base64]`); `canceled` when closed |
+| `save_html` | `save_html` | The same for an HTML page (`args: [fileName, html]`) |
 | `match_timeline` | `match_timeline` | Round winners, kills, spike events, and player positions for a finished match |
 | `update:check` | `update_check` | Trigger update check |
 | `display:get` / `display:set` | `display_get/set` | List connected displays and save the display used on the next launch |
@@ -161,7 +164,9 @@ instead: Party, Team (agent select while PREGAME) and All from the rooms the
 game joined, gated by the game's `sessionLoopState`, with the relay transcript,
 `relayOnly: true` and no friends; Chat shows a notice. All chat tags each sender
 and member Ally (blue) or Enemy (red) relative to your own team
-(`chatSenderSide`, Live Game roster).
+(`chatSenderSide`, Live Game roster; saved history uses `savedSenderSide`). In
+All chat, live and saved, allies' lines sit on the right with yours and enemies' on
+the left; yours keep the accent tint.
 
 ## Data Flow
 
@@ -485,7 +490,7 @@ looked up. The Chat page looks up missing details one at a time while Team/All
 is open. A failure, usually a match still in progress, is retried after five
 minutes. Older history without `details` still loads.
 `details.speakers` keeps the Riot ID and agent of each player who wrote a saved
-line (only those players), so the saved thread names senders and shows agent
+line (only those players and your party), so the saved thread names senders and shows agent
 icons, and its header shows map · mode · result · start time instead of the
 match ID. Details saved before speakers existed are looked up once more.
 Capture also names speakers on the spot: each saved match's `speakers`
@@ -494,6 +499,25 @@ Capture also names speakers on the spot: each saved match's `speakers`
 match), and the Riot ID is added to `names`. No extra requests; incognito
 players keep their agent but not their name. The frontend merges these with
 `details.speakers` (`savedMatchSpeakers`), match-details values winning.
+Each saved speaker also has `ally` (same team as the saved account) and `inMyParty`
+(same party; never the party ID). Live Game only contributes a yes for the party, as it
+can miss a member; match-details says no. Matches whose details lack either get one
+more lookup per session until they are filled in.
+The Team/All tabs have two buttons (`saved-chat-tools.tsx`). **Export**
+(`chat-export.ts`, `modern-screenshot`, loaded on first use) lays a copy of the match
+card and every line out off screen and draws one tall PNG to copy or save, or saves it as one HTML file (selectable text, art
+as data URLs, the app's CSS without web fonts, a policy that blocks scripts and network). Hide
+names (Off / My party / Everyone, kept as `valoutils.chat.export-hide`) swaps names
+for agents; My party hides everyone not known to be outside your party, so an unknown
+never shows a friend. Hidden names typed in messages are swapped too
+(`chat-names.ts`, `data-export-body`; not nicknames), so silent party members are kept
+in the saved `speakers`. `data-export-skip`, `data-export-show`,
+`data-export-text`, `data-sender-name`, `data-sender-agent` and `data-speaker-names`
+mark what changes in the copy. Art is fetched with `cache: "no-store"`: the page's
+`<img>`s cache it without CORS headers, which would leave it blank. **AI summary**
+sends the viewed room as text (`chat-summary.ts`, newest 18,000 characters) with
+speakers as You / Ally Sage / Enemy Yoru, never PUUIDs, and names typed in chat
+replaced the same way; it is kept per match and room while Chat is open.
 Each History card has a Remove (trash) button at its bottom right, and the list's
 Select mode turns cards into checkboxes with Select all and Remove (N): after one
 confirmation (removed one by one), `chat_saved_history_remove` (`args: [owner, matchUuid]`) deletes that

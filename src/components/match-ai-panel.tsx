@@ -2,7 +2,7 @@ import CustomButton from "./button";
 import { buildMatchAnalysisContext } from "./match-ai-analysis";
 import type { MatchAssets } from "./match-scoreboard";
 import type { MatchDetails } from "@/types/matches";
-import { useAiConfigured, type AiReply } from "@/util/ai";
+import { aiLanguage, useAiConfigured, type AiReply } from "@/util/ai";
 import { invoke } from "@tauri-apps/api/core";
 import { reportIpcError } from "@/util/ipc";
 import { useTranslation } from "react-i18next";
@@ -31,15 +31,10 @@ export function MatchAiPanel({
     if (!onStart()) return;
     try {
       invoke("analytics_track", { args: ["ai:match_analyze"] }).catch(reportIpcError);
-      const language = i18n.language.startsWith("ko")
-        ? "Korean"
-        : i18n.language.startsWith("zh")
-          ? "Traditional Chinese"
-          : "English";
       let reply: AiReply;
       try {
         reply = await invoke<AiReply>("ai_match_analyze", {
-          args: [buildMatchAnalysisContext(details, assets), language],
+          args: [buildMatchAnalysisContext(details, assets), aiLanguage(i18n.language)],
         });
       } catch {
         throw t("ai.errors.unavailable");
