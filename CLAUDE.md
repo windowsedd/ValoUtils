@@ -148,6 +148,8 @@ Rust command conventions:
 | `ai:models` | `ai_models` | Fetch models for the selected provider and credentials |
 | `ai:match-analyze` | `ai_match_analyze` | Analyze anonymized match stats |
 | `ai:chat-summarize` | `ai_chat_summarize` | Summarize a saved match chat and explain slang and foreign phrases (`args: [transcript, language]`) |
+| `chat:translate-lines` | `chat_translate_lines` | Translate up to 40 chat lines (`args: [[text, …]]`); `translations` has null for a line that failed |
+| `chat:saved-summary-set` | `chat_saved_summary_set` | Save a chat's AI summary with its match (`args: [owner, matchUuid, room, text, lines]`) |
 | `save_png` | `save_png` | Save dialog for a PNG (`args: [fileName, base64]`); `canceled` when closed |
 | `save_html` | `save_html` | The same for an HTML page (`args: [fileName, html]`) |
 | `match_timeline` | `match_timeline` | Round winners, kills, spike events, and player positions for a finished match |
@@ -503,7 +505,12 @@ Each saved speaker also has `ally` (same team as the saved account) and `inMyPar
 (same party; never the party ID). Live Game only contributes a yes for the party, as it
 can miss a member; match-details says no. Matches whose details lack either get one
 more lookup per session until they are filled in.
-The Team/All tabs have two buttons (`saved-chat-tools.tsx`). **Export**
+The Team/All tabs have three buttons (`saved-chat-tools.tsx`; icons only on narrow
+windows). **Translate chat** (`use-chat-translation.ts`) sends each different line once,
+40 at a time, through `translate::translate_lines` (Google lines grouped by script, one
+request per group and stopping at the first refusal, since its web endpoint answers 429 when
+asked too often; DeepL one request, AI one numbered JSON object so lines are read in context); Show original hides
+them, translations stay in memory while Chat is open and appear in exports. **Export**
 (`chat-export.ts`, `modern-screenshot`, loaded on first use) lays a copy of the match
 card and every line out off screen and draws one tall PNG to copy or save, or saves it as one HTML file (selectable text, art
 as data URLs, the app's CSS without web fonts, a policy that blocks scripts and network). Hide
@@ -518,7 +525,9 @@ mark what changes in the copy. Art is fetched with `cache: "no-store"`: the page
 sends the viewed room as text (`chat-summary.ts`, newest 18,000 characters) with
 speakers as You / Ally Sage / Enemy Yoru, never PUUIDs, and names typed in chat
 replaced the same way (`prompts::CHAT_SUMMARY`: story, key moments, players, slang;
-300-500 words for a long chat, shorter for a few lines); it is kept per match and room while Chat is open.
+300-500 words for a long chat, shorter for a few lines). It is saved per room in the
+match's `summaries` (text, line count, time), so reopening costs no request and removing
+the match deletes it; the card says how many newer messages it misses.
 Each History card has a Remove (trash) button at its bottom right, and the list's
 Select mode turns cards into checkboxes with Select all and Remove (N): after one
 confirmation (removed one by one), `chat_saved_history_remove` (`args: [owner, matchUuid]`) deletes that
@@ -554,7 +563,9 @@ adaptive thinking, OpenAI/compatible `reasoning_effort`, or Gemini `thinkingLeve
 `thinkingBudget`). Thinking counts against the reply limit, so `build_request` adds headroom,
 also on Automatic for models known to think; High and above get 120–180 s. Models differ in
 the levels they take, so a 400/422 with an effort set is retried once without it (logged;
-Test connection says so through `effortUsed: false`). Every request sends
+Test connection tries every level in use and lists `refusedEfforts`). `featureEfforts`
+(`translation`, `bot`, `summary`; empty = same as the main one, `auto`) override it per
+`AiFeature`, which every `AiRequest` names. Every request sends
 `User-Agent: ValoUtils/<version>`; compatible endpoints can override it (`userAgent`).
 
 The `ai` chat translator shares Google's language catalog. Bot custom commands

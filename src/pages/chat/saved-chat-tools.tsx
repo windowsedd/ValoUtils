@@ -1,61 +1,90 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { LuCopy, LuDownload, LuFileCode, LuImage, LuSparkles, LuX } from "react-icons/lu";
+import { LuCopy, LuDownload, LuFileCode, LuImage, LuLanguages, LuSparkles, LuX } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { SavedSummary } from "@/types/chat";
 import { aiLanguage, useAiConfigured, type AiReply } from "@/util/ai";
 import { reportIpcError } from "@/util/ipc";
 import { toast } from "@/util/toast";
 import { blobToBase64, HIDE_NAMES, renderChatHtml, renderChatImage, type ExportPlayer, type HideNames } from "./chat-export";
+import type { ChatTranslation } from "./use-chat-translation";
 
 const HIDE_NAMES_KEY = "valoutils.chat.export-hide";
 
-type SummaryEntry = { open: boolean; pending: boolean; text?: string; error?: string };
+type SummaryEntry = { open: boolean; pending: boolean; summary?: SavedSummary; error?: string };
 
-/** AI summaries of saved chats by `key` (match and room), kept while Chat is open. */
-export const useChatSummary = (key: string, transcript: () => string) => {
+/** Where a saved chat's summary is kept in the history file. */
+type SummaryTarget = { owner: string; matchUuid: string; room: "team" | "all" };
+
+/**
+ * AI summary of the saved chat in `target`. Each one is saved with its match, so
+ * opening it later costs no request; `saved` is the copy from the history file.
+ */
+export const useChatSummary = (
+	target: SummaryTarget,
+	{ saved, lines, transcript }: { saved: SavedSummary | undefined; lines: number; transcript: () => string },
+) => {
+	const key = `${target.owner}:${target.matchUuid}:${target.room}`;
 	const { t, i18n } = useTranslation();
 	const [entries, setEntries] = useState<Record<string, SummaryEntry>>({});
-	const entry = entries[key];
+	const entry: SummaryEntry = entries[key] ?? { open: false, pending: false };
+	const summary = entry.summary ?? saved;
+	const save = async (made: SavedSummary) => {
+		try {
+			const reply = await invoke<{ success: boolean; saved?: boolean }>("chat_saved_summary_set", {
+				args: [target.owner, target.matchUuid, target.room, made.text, made.lines],
+			});
+			if (!reply.success) toast.warning(t("chat.aiSummaryNotSaved"));
+		} catch {
+			toast.warning(t("chat.aiSummaryNotSaved"));
+		}
+	};
 	const run = async () => {
-		if (entry?.pending) return;
+		if (entry.pending) return;
 		const put = (next: SummaryEntry) => setEntries((current) => ({ ...current, [key]: next }));
-		put({ open: true, pending: true, text: entry?.text });
+		put({ open: true, pending: true, summary });
 		invoke("analytics_track", { args: ["ai:chat_summary"] }).catch(reportIpcError);
 		try {
 			const reply = await invoke<AiReply>("ai_chat_summarize", { args: [transcript(), aiLanguage(i18n.language)] });
-			if (reply.success && reply.text) put({ open: true, pending: false, text: reply.text });
-			else
+			if (reply.success && reply.text) {
+				const made = { text: reply.text, lines, createdAt: Date.now() };
+				put({ open: true, pending: false, summary: made });
+				await save(made);
+			} else
 				put({
 					open: true,
 					pending: false,
-					text: entry?.text,
+					summary,
 					error: t(`ai.errors.${reply.code}`, { defaultValue: t("ai.errors.unavailable") }),
 				});
 		} catch {
-			put({ open: true, pending: false, text: entry?.text, error: t("ai.errors.unavailable") });
+			put({ open: true, pending: false, summary, error: t("ai.errors.unavailable") });
 		}
 	};
-	const setOpen = (open: boolean) =>
-		setEntries((current) => (current[key] ? { ...current, [key]: { ...current[key], open } } : current));
+	const setOpen = (open: boolean) => setEntries((current) => ({ ...current, [key]: { ...entry, ...current[key], open } }));
 	return {
 		entry,
+		summary,
+		/** Lines added since the summary was made. */
+		newLines: summary ? Math.max(0, lines - summary.lines) : 0,
 		run,
 		close: () => setOpen(false),
 		/** The button: hides or shows a summary already made, else asks for one. */
-		toggle: () => (entry && (entry.text || entry.pending) ? setOpen(!entry.open) : void run()),
+		toggle: () => (summary || entry.pending ? setOpen(!entry.open) : void run()),
 	};
 };
 
 export type ChatSummary = ReturnType<typeof useChatSummary>;
 
-/** AI summary and Export, at the right of the saved match's tabs. */
+/** Translate chat, AI summary and Export, at the right of the saved match's tabs. */
 export const SavedChatTools = ({
 	source,
 	fileName,
 	players,
 	summary,
+	translation,
 	disabled,
 }: {
 	/** Element holding the match card and the chat thread. */
@@ -65,6 +94,7 @@ export const SavedChatTools = ({
 	/** Names to take out of message text when names are hidden. */
 	players: readonly ExportPlayer[];
 	summary: ChatSummary;
+	translation: ChatTranslation;
 	/** Nothing said in this room. */
 	disabled: boolean;
 }) => {
@@ -113,25 +143,47 @@ export const SavedChatTools = ({
 	};
 
 	return (
+		// Narrow windows show only the icons, so the tabs keep their room.
 		<div className="flex shrink-0 items-center gap-1.5">
-			<span title={aiConfigured ? undefined : t("ai.configureHint")}>
+			<Button
+				size="sm"
+				variant="secondary"
+				data-chat-translate=""
+				disabled={disabled || translation.busy}
+				aria-pressed={translation.shown}
+				aria-label={t(translation.shown ? "chat.showOriginal" : "chat.translateChat")}
+				title={t(translation.shown ? "chat.showOriginal" : "chat.translateChat")}
+				onClick={translation.toggle}
+			>
+				<LuLanguages className={translation.shown ? "text-(--accent-selected)" : undefined} />
+				{translation.progress ? (
+					<span role="status" className="[font-variant-numeric:tabular-nums]">
+						{translation.progress.done}/{translation.progress.total}
+					</span>
+				) : (
+					<span className="hidden @xl:inline">{t(translation.shown ? "chat.showOriginal" : "chat.translateChat")}</span>
+				)}
+			</Button>
+			<span title={aiConfigured || summary.summary ? t("chat.aiSummary") : t("ai.configureHint")}>
 				<Button
 					size="sm"
 					variant="secondary"
 					data-chat-summary=""
-					disabled={!aiConfigured || disabled}
-					aria-expanded={summary.entry?.open ?? false}
+					disabled={(!aiConfigured && !summary.summary) || disabled}
+					aria-label={t("chat.aiSummary")}
+					aria-expanded={summary.entry.open}
 					onClick={summary.toggle}
 				>
-					<LuSparkles />
-					{t("chat.aiSummary")}
+					{/* Purple once a summary is saved: opening it costs nothing. */}
+					<LuSparkles className={summary.summary ? "text-(--accent-selected)" : undefined} />
+					<span className="hidden @xl:inline">{t("chat.aiSummary")}</span>
 				</Button>
 			</span>
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger asChild>
-					<Button size="sm" variant="secondary" data-chat-export="" disabled={disabled}>
+					<Button size="sm" variant="secondary" data-chat-export="" disabled={disabled} aria-label={t("chat.export")} title={t("chat.export")}>
 						<LuImage />
-						{t("chat.export")}
+						<span className="hidden @xl:inline">{t("chat.export")}</span>
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent align="end" className="w-64 p-3">
@@ -193,10 +245,10 @@ export const SavedChatTools = ({
 };
 
 /** The AI summary above the saved lines. */
-export const ChatSummaryCard = ({ summary }: { summary: ChatSummary }) => {
+export const ChatSummaryCard = ({ summary: { entry, summary, newLines, run, close } }: { summary: ChatSummary }) => {
 	const { t } = useTranslation();
-	const { entry } = summary;
-	if (!entry?.open) return null;
+	const aiConfigured = useAiConfigured();
+	if (!entry.open) return null;
 	return (
 		<section
 			aria-label={t("chat.aiSummary")}
@@ -205,21 +257,29 @@ export const ChatSummaryCard = ({ summary }: { summary: ChatSummary }) => {
 		>
 			<header className="flex shrink-0 items-center gap-2 px-3 pt-2 text-[11px] font-medium text-(--text-secondary)">
 				<LuSparkles className="size-3.5 text-(--accent-selected)" />
-				<span className="flex-1">{t("chat.aiSummary")}</span>
-				{!entry.pending && (
-					<button type="button" onClick={() => void summary.run()} className="rounded-[5px] px-1.5 py-0.5 outline-none hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]">
-						{t(entry.text ? "ai.regenerate" : "chat.aiRetry")}
+				<span className="min-w-0 flex-1 truncate">
+					{t("chat.aiSummary")}
+					{summary && !entry.pending && (
+						<span className="ml-1.5 font-normal text-(--text-muted)">
+							{new Date(summary.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+							{newLines > 0 && ` · ${t("chat.aiSummaryNewLines", { count: newLines })}`}
+						</span>
+					)}
+				</span>
+				{!entry.pending && aiConfigured && (
+					<button type="button" onClick={() => void run()} className="rounded-[5px] px-1.5 py-0.5 outline-none hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]">
+						{t(summary ? "ai.regenerate" : "chat.aiRetry")}
 					</button>
 				)}
-				<button type="button" onClick={summary.close} aria-label={t("chat.aiSummaryClose")} className="grid size-5 place-items-center rounded-[5px] outline-none hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]">
+				<button type="button" onClick={close} aria-label={t("chat.aiSummaryClose")} className="grid size-5 place-items-center rounded-[5px] outline-none hover:bg-(--surface-hover) hover:text-(--text-primary) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]">
 					<LuX className="size-3.5" />
 				</button>
 			</header>
 			<div aria-live="polite" className="min-h-0 overflow-y-auto px-3 pb-3 pt-1.5 text-[12px] leading-5">
 				{entry.pending && <p className="animate-pulse text-(--text-muted)">{t("chat.aiSummaryPending")}</p>}
 				{entry.error && <p role="alert" className="text-(--signal-neg)">{entry.error}</p>}
-				{entry.text && !entry.pending && (
-					<p className="select-text whitespace-pre-wrap wrap-anywhere text-(--text-primary)">{entry.text}</p>
+				{summary && !entry.pending && (
+					<p className="select-text whitespace-pre-wrap wrap-anywhere text-(--text-primary)">{summary.text}</p>
 				)}
 			</div>
 		</section>

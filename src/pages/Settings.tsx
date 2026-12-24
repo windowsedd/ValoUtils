@@ -1,13 +1,13 @@
 import CustomButton from "@/components/button";
 import { AiModelPicker } from "@/components/ai-model-picker";
-import { AI_EFFORTS, type AiProvider, type AiProviderSettings, type AiSettings, type AiReply, type ReasoningEffort } from "@/util/ai";
+import { AI_EFFORT_FEATURES, AI_EFFORTS, type AiProvider, type AiProviderSettings, type AiSettings, type AiReply, type ReasoningEffort } from "@/util/ai";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/util/toast";
 import { useTranslation } from "react-i18next";
 import { FaGlobe, FaRocket, FaCode, FaChartBar, FaLanguage, FaKey, FaArrowUpRightFromSquare, FaCopy, FaCheck, FaEye, FaEyeSlash, FaBook, FaComments, FaGaugeHigh, FaListOl, FaUserSecret, FaTerminal, FaWindowMinimize } from "react-icons/fa6";
-import { LuBot, LuBrain, LuGlobe, LuMonitor, LuScrollText, LuSettings } from "react-icons/lu";
+import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuScrollText, LuSettings } from "react-icons/lu";
 import { DisplaySetting } from "@/components/display-setting";
 import { McpSettings } from "@/components/mcp-settings";
 import { RemoteSettings } from "@/components/remote-settings";
@@ -166,6 +166,19 @@ const AiRequestOptions = ({ provider, settings, onChange }: {
 					{AI_EFFORTS[provider].map(effort => <option key={effort} value={effort}>{t(`ai.efforts.${effort}`)}</option>)}
 				</select>
 			} />
+			{AI_EFFORT_FEATURES.map(feature => (
+				<SettingRow key={feature} icon={<LuCornerDownRight />} label={t(`ai.effortFeatures.${feature}`)} description={t(`ai.effortFeatures.${feature}Desc`)} right={
+					<select aria-label={`${t("ai.effort")}: ${t(`ai.effortFeatures.${feature}`)}`} value={settings?.featureEfforts?.[feature] ?? ""} className={aiControlClass} onChange={event => {
+						const effort = event.target.value as ReasoningEffort | "auto" | "";
+						onChange({ featureEfforts: { ...settings?.featureEfforts, [feature]: effort } });
+						invoke("analytics_track", { args: ["ai:effort_change", JSON.stringify({ provider, feature, effort: effort || "same" })] }).catch(reportIpcError);
+					}}>
+						<option value="">{t("ai.efforts.same")}</option>
+						<option value="auto">{t("ai.efforts.auto")}</option>
+						{AI_EFFORTS[provider].map(effort => <option key={effort} value={effort}>{t(`ai.efforts.${effort}`)}</option>)}
+					</select>
+				} />
+			))}
 			{provider === "compatible" && (
 				<SettingRow icon={<LuGlobe />} label={t("ai.userAgent")} description={t("ai.userAgentDesc")} right={
 					// Headers only carry plain ASCII, so anything else isn't typed in at all.
@@ -822,7 +835,7 @@ const applyClientInfo = (msg: any) => {
                                 try { reply = await invoke<AiReply>("ai_test"); } catch { throw t("ai.errors.unavailable"); }
                                 if (!reply.success) throw t(`ai.errors.${reply.code}`, {defaultValue:t("ai.errors.unavailable")});
                                 const connected = t("ai.testSuccess", {provider: t(`ai.providers.${reply.provider}`), model:reply.model});
-                                if (reply.effortUsed === false) toast.warning(connected, { description: t("ai.effortRefused") });
+                                if (reply.refusedEfforts?.length) toast.warning(connected, { description: t("ai.effortRefused", { levels: reply.refusedEfforts.map(effort => t(`ai.efforts.${effort}`)).join(", ") }) });
                                 else toast.success(connected);
                             }}>{t("ai.test")}</CustomButton>} />
                         </>}

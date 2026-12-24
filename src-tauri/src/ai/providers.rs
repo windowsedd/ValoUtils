@@ -296,7 +296,7 @@ pub fn status_error(status: u16, body: &Value) -> AiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{AiConfig, AiProviderKind, AiRequest};
+    use crate::ai::{AiConfig, AiFeature, AiProviderKind, AiRequest};
     use serde_json::json;
     use std::time::Duration;
 
@@ -393,6 +393,7 @@ mod tests {
     #[test]
     fn short_requests_reserve_reasoning_budget_only_for_supported_models() {
         let req = AiRequest {
+            feature: AiFeature::General,
             system: "Reply OK",
             prompt: "OK",
             max_tokens: 16,
@@ -421,7 +422,7 @@ mod tests {
 
     #[test]
     fn a_chosen_effort_is_sent_in_each_providers_format_with_room_to_think() {
-        let req = AiRequest { system: "s", prompt: "p", max_tokens: 100, timeout: Duration::from_secs(20) };
+        let req = AiRequest { feature: AiFeature::General, system: "s", prompt: "p", max_tokens: 100, timeout: Duration::from_secs(20) };
         let body = |kind, model: &str, effort| {
             let cfg = AiConfig {
                 provider: Some(kind),
@@ -464,6 +465,7 @@ mod tests {
     #[test]
     fn provider_bodies_and_text() {
         let req = AiRequest {
+            feature: AiFeature::General,
             system: "system",
             prompt: "hello",
             max_tokens: 16,

@@ -91,6 +91,42 @@ impl ReasoningEffort {
     }
 }
 
+/// What a completion is for, so Settings can give each its own effort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiFeature {
+    /// Test connection and the crosshair generator.
+    General,
+    Translation,
+    /// `.ai`, `.ask` and AI blocks in bot messages.
+    Bot,
+    /// Chat summaries and match analysis.
+    Summary,
+}
+
+/// One feature's effort: the provider's main setting unless it has its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EffortOverride {
+    #[default]
+    Inherit,
+    Auto,
+    Level(ReasoningEffort),
+}
+impl EffortOverride {
+    fn parse(kind: AiProviderKind, value: &str) -> Self {
+        match value {
+            "auto" => Self::Auto,
+            value => ReasoningEffort::parse(kind, value).map_or(Self::Inherit, Self::Level),
+        }
+    }
+    fn or(self, main: Option<ReasoningEffort>) -> Option<ReasoningEffort> {
+        match self {
+            Self::Inherit => main,
+            Self::Auto => None,
+            Self::Level(effort) => Some(effort),
+        }
+    }
+}
+
 /// Sent with every AI request; some gateways turn away clients without one.
 const USER_AGENT: &str = concat!("ValoUtils/", env!("CARGO_PKG_VERSION"));
 
@@ -102,6 +138,9 @@ pub struct AiConfig {
     pub base_url: String,
     /// `None` leaves the model at its own default.
     pub effort: Option<ReasoningEffort>,
+    pub translation_effort: EffortOverride,
+    pub bot_effort: EffortOverride,
+    pub summary_effort: EffortOverride,
     /// Replaces [`USER_AGENT`] on compatible endpoints; empty keeps it.
     pub user_agent: String,
 }
@@ -122,6 +161,9 @@ impl AiConfig {
                 .trim()
                 .to_string()
         };
+        let feature_effort = |feature: &str| {
+            EffortOverride::parse(kind, settings["featureEfforts"][feature].as_str().unwrap_or_default())
+        };
         let model = text("model");
         Self {
             provider: Some(kind),
@@ -133,6 +175,9 @@ impl AiConfig {
             },
             base_url: text("baseUrl"),
             effort: ReasoningEffort::parse(kind, &text("reasoningEffort")),
+            translation_effort: feature_effort("translation"),
+            bot_effort: feature_effort("bot"),
+            summary_effort: feature_effort("summary"),
             user_agent: if kind == AiProviderKind::Compatible {
                 // Anything else can't be sent in a header and would fail every request.
                 text("userAgent").chars().filter(|c| matches!(c, ' '..='~')).collect()
@@ -140,6 +185,30 @@ impl AiConfig {
                 String::new()
             },
         }
+    }
+    pub fn effort_for(&self, feature: AiFeature) -> Option<ReasoningEffort> {
+        match feature {
+            AiFeature::General => self.effort,
+            AiFeature::Translation => self.translation_effort.or(self.effort),
+            AiFeature::Bot => self.bot_effort.or(self.effort),
+            AiFeature::Summary => self.summary_effort.or(self.effort),
+        }
+    }
+    /// The same settings with another main effort.
+    pub fn with_effort(&self, effort: Option<ReasoningEffort>) -> Self {
+        Self { effort, ..self.clone() }
+    }
+    /// Every level in use besides the main one, once each.
+    pub fn other_efforts(&self) -> Vec<ReasoningEffort> {
+        let mut levels = Vec::new();
+        for feature in [AiFeature::Translation, AiFeature::Bot, AiFeature::Summary] {
+            if let Some(effort) = self.effort_for(feature) {
+                if Some(effort) != self.effort && !levels.contains(&effort) {
+                    levels.push(effort);
+                }
+            }
+        }
+        levels
     }
     pub fn is_configured(&self) -> bool {
         match self.provider {
@@ -171,6 +240,7 @@ pub fn is_configured() -> bool {
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct AiRequest<'a> {
+    pub feature: AiFeature,
     pub system: &'a str,
     pub prompt: &'a str,
     pub max_tokens: u32,
@@ -223,11 +293,11 @@ pub async fn complete_reporting_effort(
     cfg: &AiConfig,
     req: &AiRequest<'_>,
 ) -> Result<(String, bool), AiError> {
+    let cfg = &cfg.with_effort(cfg.effort_for(req.feature));
     match (send(cfg, req).await, cfg.effort) {
         (Err(AiError::Rejected(reason)), Some(effort)) => {
             log::warn!("ai: {} refused with reasoning effort {}, retrying without it: {reason}", cfg.model, effort.id());
-            let plain = AiConfig { effort: None, ..cfg.clone() };
-            send(&plain, req).await.map(|text| (text, false))
+            send(&cfg.with_effort(None), req).await.map(|text| (text, false))
         }
         (result, _) => result.map(|text| (text, true)),
     }
@@ -413,7 +483,7 @@ mod tests {
         )
     }
     const SHORT: AiRequest<'static> =
-        AiRequest { system: "s", prompt: "p", max_tokens: 16, timeout: Duration::from_secs(5) };
+        AiRequest { feature: AiFeature::General, system: "s", prompt: "p", max_tokens: 16, timeout: Duration::from_secs(5) };
 
     #[tokio::test]
     async fn a_refused_effort_is_retried_once_without_it() {
@@ -451,6 +521,20 @@ mod tests {
         assert_eq!(parse("compatible", "garbage").effort, None);
         assert_eq!(parse("openai", "").user_agent, "");
         assert_eq!(parse("compatible", "").user_agent, "x");
+    }
+
+    #[test]
+    fn each_feature_uses_its_own_effort_or_the_main_one() {
+        let cfg = AiConfig::parse(
+            &json!("anthropic"),
+            &json!({"anthropic":{"apiKey":"k","reasoningEffort":"medium","featureEfforts":{"translation":"auto","summary":"high","bot":"minimal"}}}),
+        );
+        assert_eq!(cfg.effort_for(AiFeature::General), Some(ReasoningEffort::Medium));
+        assert_eq!(cfg.effort_for(AiFeature::Translation), None);
+        assert_eq!(cfg.effort_for(AiFeature::Summary), Some(ReasoningEffort::High));
+        // Anthropic has no "minimal", so bot messages fall back to the main setting.
+        assert_eq!(cfg.effort_for(AiFeature::Bot), Some(ReasoningEffort::Medium));
+        assert_eq!(cfg.other_efforts(), vec![ReasoningEffort::High]);
     }
 
     #[test]

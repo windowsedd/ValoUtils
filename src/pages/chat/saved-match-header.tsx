@@ -195,8 +195,9 @@ export const SavedMatchTabs = ({
 
 	return (
 		<LayoutGroup id={groupId}>
-			<div className="flex shrink-0 items-center justify-between gap-3 border-b border-(--line) px-1">
-			<div role="tablist" aria-label={labels.scoreboard} className="flex gap-5">
+			<div className="@container shrink-0">
+			<div className="flex items-center justify-between gap-3 border-b border-(--line) px-1">
+			<div role="tablist" aria-label={labels.scoreboard} className="flex gap-3 @xl:gap-5">
 				{tabs.map((tab, index) => {
 					const active = value === tab;
 					const count = tab === "scoreboard" ? null : counts[tab];
@@ -216,7 +217,7 @@ export const SavedMatchTabs = ({
 								onChange(tab);
 							}}
 							onKeyDown={handleKeyDown(index)}
-							className={`page-tab press-flat relative flex h-9 items-center gap-1.5 text-[12px] font-medium outline-none transition-colors duration-150 focus-visible:text-(--text-primary) ${
+							className={`page-tab press-flat relative flex h-9 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium outline-none transition-colors duration-150 focus-visible:text-(--text-primary) ${
 								active
 									? "text-(--text-primary)"
 									: "text-(--text-muted) hover:text-(--text-secondary)"
@@ -224,7 +225,7 @@ export const SavedMatchTabs = ({
 						>
 							{labels[tab]}
 							{count !== null && (
-								<span className="text-[10px] text-(--text-muted) [font-variant-numeric:tabular-nums]">
+								<span className="hidden text-[10px] text-(--text-muted) [font-variant-numeric:tabular-nums] @md:inline">
 									{count}
 								</span>
 							)}
@@ -242,6 +243,7 @@ export const SavedMatchTabs = ({
 				})}
 			</div>
 			{actions}
+			</div>
 			</div>
 		</LayoutGroup>
 	);

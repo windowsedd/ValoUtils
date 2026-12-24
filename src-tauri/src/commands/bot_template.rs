@@ -2387,6 +2387,7 @@ async fn expand_ai_messages(messages: Vec<String>) -> Vec<String> {
             let prompt = prompt.clone();
             jobs.spawn(async move {
                 let text = match crate::ai::complete(crate::ai::AiRequest {
+                    feature: crate::ai::AiFeature::Bot,
                     system: crate::ai::prompts::BOT_LINE,
                     prompt: &prompt,
                     // 120 characters of Korean or Chinese can need more than

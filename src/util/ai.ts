@@ -4,12 +4,17 @@ import { reportIpcError } from "./ipc";
 
 export type AiProvider = "none" | "anthropic" | "openai" | "gemini" | "compatible";
 export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+/** Features that can have their own effort (`AiConfig::effort_for` in ai/mod.rs). */
+export const AI_EFFORT_FEATURES = ["translation", "bot", "summary"] as const;
+export type AiEffortFeature = (typeof AI_EFFORT_FEATURES)[number];
 export type AiProviderSettings = {
   apiKey: string;
   model: string;
   baseUrl?: string;
   /** Empty or missing leaves the model at its own default. */
   reasoningEffort?: ReasoningEffort | "";
+  /** Features with their own effort; missing follows `reasoningEffort`, "auto" is the model's default. */
+  featureEfforts?: Partial<Record<AiEffortFeature, ReasoningEffort | "auto" | "">>;
   /** Compatible endpoints only; empty sends ValoUtils/<version>. */
   userAgent?: string;
 };
@@ -75,8 +80,8 @@ export type AiReply = {
   text?: string;
   provider?: string;
   model?: string;
-  /** `ai_test`: false when the model refused the chosen reasoning effort. */
-  effortUsed?: boolean;
+  /** `ai_test`: chosen reasoning efforts the model refused. */
+  refusedEfforts?: ReasoningEffort[];
   error?: string;
   code?: string;
 };
