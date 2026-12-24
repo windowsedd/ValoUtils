@@ -61,9 +61,9 @@ pub async fn ai_models(provider: Value, settings: Value) -> Value {
 #[tauri::command]
 pub async fn ai_test() -> Value {
     let cfg = ai::config();
-    match ai::complete_with_config(
+    match ai::complete_reporting_effort(
         &cfg,
-        AiRequest {
+        &AiRequest {
             system: "Reply with OK",
             prompt: "Reply with OK",
             max_tokens: 16,
@@ -72,8 +72,8 @@ pub async fn ai_test() -> Value {
     )
     .await
     {
-        Ok(text) => {
-            json!({"success":true,"provider":cfg.provider.map(|p| p.id()),"model":cfg.model,"text":text})
+        Ok((text, effort_used)) => {
+            json!({"success":true,"provider":cfg.provider.map(|p| p.id()),"model":cfg.model,"text":text,"effortUsed":effort_used})
         }
         Err(error) => failure(error),
     }
@@ -105,8 +105,10 @@ pub async fn ai_chat_summarize(args: Vec<Value>) -> Value {
     match ai::complete(AiRequest {
         system: &system,
         prompt: &prompt,
-        max_tokens: 1_200,
-        timeout: ai::REQUEST_TIMEOUT,
+        // About 500 words, with room for languages that take more tokens per word
+        // and for compatible models that think without being asked.
+        max_tokens: 4_000,
+        timeout: ai::REQUEST_TIMEOUT * 2,
     })
     .await
     {

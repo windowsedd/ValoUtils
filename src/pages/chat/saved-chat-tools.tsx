@@ -201,7 +201,7 @@ export const ChatSummaryCard = ({ summary }: { summary: ChatSummary }) => {
 		<section
 			aria-label={t("chat.aiSummary")}
 			aria-busy={entry.pending}
-			className="mt-2 flex max-h-[45%] shrink-0 flex-col rounded-[8px] border border-(--border) bg-(--control)/50"
+			className="mt-2 flex max-h-[60%] shrink-0 flex-col rounded-[8px] border border-(--border) bg-(--control)/50"
 		>
 			<header className="flex shrink-0 items-center gap-2 px-3 pt-2 text-[11px] font-medium text-(--text-secondary)">
 				<LuSparkles className="size-3.5 text-(--accent-selected)" />

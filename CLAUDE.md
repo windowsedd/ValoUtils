@@ -517,7 +517,8 @@ mark what changes in the copy. Art is fetched with `cache: "no-store"`: the page
 `<img>`s cache it without CORS headers, which would leave it blank. **AI summary**
 sends the viewed room as text (`chat-summary.ts`, newest 18,000 characters) with
 speakers as You / Ally Sage / Enemy Yoru, never PUUIDs, and names typed in chat
-replaced the same way; it is kept per match and room while Chat is open.
+replaced the same way (`prompts::CHAT_SUMMARY`: story, key moments, players, slang;
+300-500 words for a long chat, shorter for a few lines); it is kept per match and room while Chat is open.
 Each History card has a Remove (trash) button at its bottom right, and the list's
 Select mode turns cards into checkboxes with Select all and Remove (N): after one
 confirmation (removed one by one), `chat_saved_history_remove` (`args: [owner, matchUuid]`) deletes that
@@ -547,6 +548,14 @@ Gemini lists only models supporting generateContent. Lists are transient and
 invalidated when the provider, key or endpoint changes. Never log credentials.
 Completions (bot blocks, translation, Test, match analysis) share `ai::REQUEST_TIMEOUT`
 (60 s), since self-hosted and reasoning models often take 30 s+.
+`aiProviders.<provider>.reasoningEffort` (empty = Automatic, the model's default; levels in
+`ReasoningEffort::parse` and `AI_EFFORTS`) goes out as Anthropic `output_config.effort` with
+adaptive thinking, OpenAI/compatible `reasoning_effort`, or Gemini `thinkingLevel` (2.5:
+`thinkingBudget`). Thinking counts against the reply limit, so `build_request` adds headroom,
+also on Automatic for models known to think; High and above get 120–180 s. Models differ in
+the levels they take, so a 400/422 with an effort set is retried once without it (logged;
+Test connection says so through `effortUsed: false`). Every request sends
+`User-Agent: ValoUtils/<version>`; compatible endpoints can override it (`userAgent`).
 
 The `ai` chat translator shares Google's language catalog. Bot custom commands
 support balanced `{{ai: … {{map}} …}}` blocks: variables resolve first, then up to

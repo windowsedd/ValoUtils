@@ -31,12 +31,79 @@ impl AiProviderKind {
         }
     }
 }
+/// How hard a reasoning model should think, as picked in Settings → AI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReasoningEffort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+impl ReasoningEffort {
+    /// The name every provider uses for this level.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+    /// A saved level, when `kind` has it at all. Each model supports only some of
+    /// them; see [`complete_with_config`] for the ones it turns down.
+    fn parse(kind: AiProviderKind, value: &str) -> Option<Self> {
+        let levels: &[Self] = match kind {
+            AiProviderKind::Anthropic => &[Self::Low, Self::Medium, Self::High, Self::XHigh, Self::Max],
+            AiProviderKind::OpenAi => {
+                &[Self::None, Self::Minimal, Self::Low, Self::Medium, Self::High, Self::XHigh]
+            }
+            AiProviderKind::Gemini => &[Self::Minimal, Self::Low, Self::Medium, Self::High, Self::XHigh],
+            AiProviderKind::Compatible => {
+                &[Self::None, Self::Minimal, Self::Low, Self::Medium, Self::High, Self::XHigh, Self::Max]
+            }
+        };
+        levels.iter().copied().find(|level| level.id() == value)
+    }
+    /// Output tokens added for thinking, which providers count against the reply limit.
+    fn headroom(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::Minimal => 1_024,
+            Self::Low => 4_096,
+            Self::Medium => 8_192,
+            Self::High => 16_384,
+            Self::XHigh | Self::Max => 32_000,
+        }
+    }
+    /// Deeper thinking takes longer than [`REQUEST_TIMEOUT`] allows.
+    fn min_timeout(self) -> Duration {
+        match self {
+            Self::High => Duration::from_secs(120),
+            Self::XHigh | Self::Max => Duration::from_secs(180),
+            _ => Duration::ZERO,
+        }
+    }
+}
+
+/// Sent with every AI request; some gateways turn away clients without one.
+const USER_AGENT: &str = concat!("ValoUtils/", env!("CARGO_PKG_VERSION"));
+
 #[derive(Clone, Default)]
 pub struct AiConfig {
     pub provider: Option<AiProviderKind>,
     pub api_key: String,
     pub model: String,
     pub base_url: String,
+    /// `None` leaves the model at its own default.
+    pub effort: Option<ReasoningEffort>,
+    /// Replaces [`USER_AGENT`] on compatible endpoints; empty keeps it.
+    pub user_agent: String,
 }
 impl AiConfig {
     pub(crate) fn parse(provider: &Value, providers: &Value) -> Self {
@@ -65,6 +132,13 @@ impl AiConfig {
                 model
             },
             base_url: text("baseUrl"),
+            effort: ReasoningEffort::parse(kind, &text("reasoningEffort")),
+            user_agent: if kind == AiProviderKind::Compatible {
+                // Anything else can't be sent in a header and would fail every request.
+                text("userAgent").chars().filter(|c| matches!(c, ' '..='~')).collect()
+            } else {
+                String::new()
+            },
         }
     }
     pub fn is_configured(&self) -> bool {
@@ -116,6 +190,9 @@ pub enum AiError {
     InvalidBaseUrl,
     #[error("AI provider unavailable: {0}")]
     Unavailable(String),
+    /// The provider refused the request itself (HTTP 400 or 422).
+    #[error("AI provider rejected the request: {0}")]
+    Rejected(String),
     #[error("AI provider returned no text.")]
     EmptyResponse,
 }
@@ -127,7 +204,7 @@ impl AiError {
             Self::RateLimited => "rateLimited",
             Self::Timeout => "timeout",
             Self::InvalidBaseUrl => "invalidBaseUrl",
-            Self::Unavailable(_) => "unavailable",
+            Self::Unavailable(_) | Self::Rejected(_) => "unavailable",
             Self::EmptyResponse => "emptyResponse",
         }
     }
@@ -136,15 +213,33 @@ pub async fn complete(req: AiRequest<'_>) -> Result<String, AiError> {
     complete_with_config(&config(), req).await
 }
 pub async fn complete_with_config(cfg: &AiConfig, req: AiRequest<'_>) -> Result<String, AiError> {
+    complete_reporting_effort(cfg, &req).await.map(|(text, _)| text)
+}
+
+/// The reply, and whether the chosen reasoning effort was used. Levels differ per
+/// model and providers don't list them, so a request refused with an effort set is
+/// sent once more without it rather than failing every AI feature.
+pub async fn complete_reporting_effort(
+    cfg: &AiConfig,
+    req: &AiRequest<'_>,
+) -> Result<(String, bool), AiError> {
+    match (send(cfg, req).await, cfg.effort) {
+        (Err(AiError::Rejected(reason)), Some(effort)) => {
+            log::warn!("ai: {} refused with reasoning effort {}, retrying without it: {reason}", cfg.model, effort.id());
+            let plain = AiConfig { effort: None, ..cfg.clone() };
+            send(&plain, req).await.map(|text| (text, false))
+        }
+        (result, _) => result.map(|text| (text, true)),
+    }
+}
+
+async fn send(cfg: &AiConfig, req: &AiRequest<'_>) -> Result<String, AiError> {
     if !cfg.is_configured() {
         return Err(AiError::NotConfigured);
     }
-    let (url, body) = providers::build_request(cfg, &req)?;
-    let body = request_json(
-        cfg,
-        http_client()?.post(url).timeout(req.timeout).json(&body),
-    )
-    .await?;
+    let (url, body) = providers::build_request(cfg, req)?;
+    let timeout = req.timeout.max(cfg.effort.map_or(Duration::ZERO, ReasoningEffort::min_timeout));
+    let body = request_json(cfg, http_client()?.post(url).timeout(timeout).json(&body)).await?;
     providers::extract_text(cfg.provider.ok_or(AiError::NotConfigured)?, &body)
 }
 
@@ -156,6 +251,7 @@ fn http_client() -> Result<&'static reqwest::Client, AiError> {
         return Ok(client);
     }
     let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| AiError::Unavailable(format!("could not create the HTTP client: {error}")))?;
@@ -175,6 +271,9 @@ async fn request_json(
         AiProviderKind::Gemini => request = request.header("x-goog-api-key", &cfg.api_key),
         _ if !cfg.api_key.is_empty() => request = request.bearer_auth(&cfg.api_key),
         _ => {}
+    }
+    if !cfg.user_agent.is_empty() {
+        request = request.header(reqwest::header::USER_AGENT, &cfg.user_agent);
     }
     let response = request.send().await.map_err(|e| {
         if e.is_timeout() {
@@ -253,6 +352,7 @@ mod tests {
             }
             assert!(request.starts_with("GET /v1/models HTTP/1.1"));
             assert!(!request.to_lowercase().contains("authorization:"));
+            assert!(request.contains(&format!("user-agent: {USER_AGENT}\r\n")));
             let body = r#"{"data":[{"id":"z-model"},{"id":"a-model"},{"id":"z-model"}]}"#;
             let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
             reader
@@ -266,6 +366,7 @@ mod tests {
             api_key: String::new(),
             model: String::new(),
             base_url: format!("http://{address}/v1"),
+            ..AiConfig::default()
         };
         let models = list_models(&cfg).await.unwrap();
         server.await.unwrap();
@@ -274,6 +375,84 @@ mod tests {
             vec!["a-model", "z-model"]
         );
     }
+    /// Answers each request in turn with (status, body) and returns the raw requests.
+    async fn serve(replies: Vec<(&'static str, &'static str)>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for (status, body) in replies {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = String::new();
+                let mut buffer = [0; 4096];
+                loop {
+                    let read = stream.read(&mut buffer).await.unwrap();
+                    request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                    let Some((head, sent)) = request.split_once("\r\n\r\n") else { continue };
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length: "))
+                        .map_or(0, |value| value.parse::<usize>().unwrap());
+                    if sent.len() >= length {
+                        break;
+                    }
+                }
+                let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(response.as_bytes()).await.unwrap();
+                requests.push(request);
+            }
+            requests
+        });
+        (base_url, server)
+    }
+    fn compatible(base_url: &str, effort: &str) -> AiConfig {
+        AiConfig::parse(
+            &json!("compatible"),
+            &json!({"compatible":{"model":"m","baseUrl":base_url,"reasoningEffort":effort,"userAgent":" My\r\nAgent/1 "}}),
+        )
+    }
+    const SHORT: AiRequest<'static> =
+        AiRequest { system: "s", prompt: "p", max_tokens: 16, timeout: Duration::from_secs(5) };
+
+    #[tokio::test]
+    async fn a_refused_effort_is_retried_once_without_it() {
+        let (url, server) = serve(vec![
+            ("400 Bad Request", r#"{"error":{"message":"Unsupported value: 'reasoning_effort'"}}"#),
+            ("200 OK", r#"{"choices":[{"message":{"content":"OK"}}]}"#),
+        ])
+        .await;
+        let reply = complete_reporting_effort(&compatible(&url, "high"), &SHORT).await.unwrap();
+        assert_eq!(reply, ("OK".to_string(), false));
+        let requests = server.await.unwrap();
+        assert!(requests[0].contains(r#""reasoning_effort":"high""#));
+        assert!(!requests[1].contains("reasoning_effort"));
+        assert!(requests.iter().all(|request| request.contains("user-agent: MyAgent/1\r\n")));
+    }
+
+    #[tokio::test]
+    async fn other_failures_and_requests_without_an_effort_are_not_retried() {
+        let (url, server) = serve(vec![("400 Bad Request", "{}"), ("503 Service Unavailable", "{}")]).await;
+        assert!(matches!(complete_reporting_effort(&compatible(&url, ""), &SHORT).await, Err(AiError::Rejected(_))));
+        assert!(matches!(complete_reporting_effort(&compatible(&url, "low"), &SHORT).await, Err(AiError::Unavailable(_))));
+        assert_eq!(server.await.unwrap().len(), 2);
+    }
+
+    #[test]
+    fn effort_and_user_agent_only_apply_where_the_provider_has_them() {
+        let parse = |provider: &str, effort: &str| {
+            AiConfig::parse(&json!(provider), &json!({provider:{"apiKey":"k","reasoningEffort":effort,"userAgent":"x"}}))
+        };
+        assert_eq!(parse("anthropic", "max").effort, Some(ReasoningEffort::Max));
+        assert_eq!(parse("anthropic", "minimal").effort, None);
+        assert_eq!(parse("openai", "none").effort, Some(ReasoningEffort::None));
+        assert_eq!(parse("openai", "max").effort, None);
+        assert_eq!(parse("gemini", "minimal").effort, Some(ReasoningEffort::Minimal));
+        assert_eq!(parse("compatible", "garbage").effort, None);
+        assert_eq!(parse("openai", "").user_agent, "");
+        assert_eq!(parse("compatible", "").user_agent, "x");
+    }
+
     #[test]
     fn garbage_config_is_disabled_and_provider_settings_are_selected() {
         for provider in [json!(null), json!(false), json!("unknown"), json!({})] {
