@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { LoginRequiredPanel } from "@/components/login-required-panel";
 import { PageHeader, SectionCard, pageBodyClass } from "@/components/section-card";
@@ -391,9 +392,7 @@ const Store = () => {
 
 			<div className={pageBodyClass}>
 				{loading && (
-					<div className="flex flex-1 items-center justify-center text-sm text-(--text-muted)">
-						{t("store.loading")}
-					</div>
+					<PageLoading label={t("store.loading")} />
 				)}
 
 				{!loading && loginRequired && (

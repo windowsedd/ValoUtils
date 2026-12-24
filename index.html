@@ -40,11 +40,11 @@
             opacity: 0;
             animation: splash-glow 1.6s ease-in-out 200ms infinite;
         }
-        #splash img {
+        #splash svg {
             position: relative;
             width: 72px;
             height: 72px;
-            object-fit: contain;
+            overflow: visible;
             opacity: 0;
             animation: splash-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
         }
@@ -75,6 +75,15 @@
             background: #8064e9;
             animation: splash-bar 1.1s ease-in-out infinite;
         }
+        #splash .splash-wrench {
+            transform-origin: 335px 334px;
+            animation: splash-wrench 1.3s ease-in-out 300ms infinite;
+        }
+        @keyframes splash-wrench {
+            0%, 78%, 100% { transform: rotate(0deg); }
+            38% { transform: rotate(-28deg); animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+            62% { transform: rotate(6deg); }
+        }
         @keyframes splash-in {
             from { opacity: 0; transform: scale(0.82) translateY(6px); }
             to { opacity: 1; transform: none; }
@@ -96,7 +105,7 @@
         }
         @media (prefers-reduced-motion: reduce) {
             #splash, #splash * { animation: none !important; transition: none !important; }
-            #splash img, #splash .splash-name, #splash .splash-bar { opacity: 1; }
+            #splash svg, #splash .splash-name, #splash .splash-bar { opacity: 1; }
             #splash .splash-glow { opacity: 0.5; }
         }
     </style>
@@ -105,7 +114,11 @@
 <div id="splash" aria-hidden="true">
     <div class="splash-mark">
         <div class="splash-glow"></div>
-        <img src="/icon.png" alt=""/>
+        <!-- Same shapes and motion as LoadingLogo in src/components/loading.tsx. -->
+        <svg viewBox="78 92 438 438">
+            <path d="M90 120v133l111 139h109z M423 120v133l-37 45H280z" fill="#ff4655" stroke="#ff4655" stroke-width="4" stroke-linejoin="round"/>
+            <path class="splash-wrench" d="M335 272A62 62 0 0 1 394 355L497 454A30 30 0 0 1 455 497L357 392A62 62 0 0 1 273 332Q274 319 284 325L313 354L347 344L356 311L327 283Q321 273 335 272ZM476 464a11 11 0 1 0 0 22a11 11 0 1 0 0-22Z" fill="#fff" fill-rule="evenodd"/>
+        </svg>
     </div>
     <div class="splash-name">ValoUtils</div>
     <div class="splash-bar"></div>

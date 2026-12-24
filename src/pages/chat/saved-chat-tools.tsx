@@ -1,3 +1,4 @@
+import { InlineLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -276,7 +277,7 @@ export const ChatSummaryCard = ({ summary: { entry, summary, newLines, run, clos
 				</button>
 			</header>
 			<div aria-live="polite" className="min-h-0 overflow-y-auto px-3 pb-3 pt-1.5 text-[12px] leading-5">
-				{entry.pending && <p className="animate-pulse text-(--text-muted)">{t("chat.aiSummaryPending")}</p>}
+				{entry.pending && <InlineLoading label={t("chat.aiSummaryPending")} className="py-1" />}
 				{entry.error && <p role="alert" className="text-(--signal-neg)">{entry.error}</p>}
 				{summary && !entry.pending && (
 					<p className="select-text whitespace-pre-wrap wrap-anywhere text-(--text-primary)">{summary.text}</p>

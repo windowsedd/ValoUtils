@@ -1,3 +1,4 @@
+import { LoadingMark } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -131,7 +132,10 @@ export const MatchDbSettings = () => {
 				label={t("settings.matchDbSaved")}
 				description={
 					<>
-						<span data-match-db-summary="" className={status && !available ? "text-(--signal-neg)" : ""}>{summary}</span>
+						<span data-match-db-summary="" className={status && !available ? "text-(--signal-neg)" : ""}>
+							{!status && <LoadingMark className="mr-1.5 inline-block size-3 align-[-1px]" />}
+							{summary}
+						</span>
 						{status?.path && <span className="mt-0.5 block break-all font-mono text-[10px] opacity-80">{status.path}</span>}
 					</>
 				}
@@ -168,13 +172,13 @@ export const MatchDbSettings = () => {
 				}
 			>
 				<button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run("check")}>
-					<LuShieldCheck aria-hidden="true" />
+					{busy === "check" ? <LoadingMark className="size-3" /> : <LuShieldCheck aria-hidden="true" />}
 					{busy === "check" ? t("settings.matchDbWorking") : t("settings.matchDbCheckButton")}
 				</button>
 			</Row>
 			<Row icon={<LuWrench />} label={t("settings.matchDbRepair")} description={t("settings.matchDbRepairDesc")}>
 				<button type="button" className={buttonClass} disabled={busy !== null} onClick={() => run("repair")}>
-					<LuWrench aria-hidden="true" />
+					{busy === "repair" ? <LoadingMark className="size-3" /> : <LuWrench aria-hidden="true" />}
 					{busy === "repair" ? t("settings.matchDbWorking") : t("settings.matchDbRepairButton")}
 				</button>
 			</Row>
@@ -185,13 +189,13 @@ export const MatchDbSettings = () => {
 					disabled={busy !== null || !available || otherMatches === 0}
 					onClick={() => run("clearOthers")}
 				>
-					<LuUserX aria-hidden="true" />
+					{busy === "clearOthers" ? <LoadingMark className="size-3" /> : <LuUserX aria-hidden="true" />}
 					{busy === "clearOthers" ? t("settings.matchDbWorking") : t("settings.matchDbClearOthersButton")}
 				</button>
 			</Row>
 			<Row icon={<LuEraser />} label={t("settings.matchDbClear")} description={t("settings.matchDbClearDesc")}>
 				<button type="button" className={buttonClass} disabled={busy !== null || !available} onClick={() => run("clear")}>
-					<LuEraser aria-hidden="true" />
+					{busy === "clear" ? <LoadingMark className="size-3" /> : <LuEraser aria-hidden="true" />}
 					{busy === "clear" ? t("settings.matchDbWorking") : t("settings.matchDbClearButton")}
 				</button>
 			</Row>

@@ -1,3 +1,4 @@
+import { LoadingMark } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { SelectMenu } from "@/components/select-menu";
 import { ClientConfigWakeButton } from "@/components/client-config-wake-button";
@@ -1012,7 +1013,7 @@ const DummyBot = () => {
 				<div className="flex items-center gap-3 px-2 py-1.5">
 					<p className="min-w-0 flex-1 text-[11px] leading-4 text-(--text-muted)">{t("dummyBot.diagnoseDesc")}</p>
 					<button type="button" onClick={runDiagnostics} disabled={diagBusy} className={`${secondaryButton} shrink-0`}>
-						<LuActivity className={`h-3.5 w-3.5 ${diagBusy ? "animate-pulse" : ""}`} />
+						{diagBusy ? <LoadingMark /> : <LuActivity className="h-3.5 w-3.5" />}
 						{diagBusy ? t("dummyBot.diagnosing") : t("dummyBot.diagnose")}
 					</button>
 				</div>

@@ -1,3 +1,4 @@
+import { InlineLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -93,7 +94,7 @@ const McpDocsPage = ({ onBack }: { onBack: () => void }) => {
 
 				<SectionCard title={t("mcpDocs.toolsTitle")} accent="#4ade80" count={tools?.length}>
 					<div className="flex flex-col px-1">
-						{tools === null && <p className="px-2 py-3 text-[11px] text-(--text-muted)">{t("mcpDocs.loading")}</p>}
+						{tools === null && <InlineLoading label={t("mcpDocs.loading")} className="px-2 py-3" />}
 						{tools?.map((tool) => {
 							const properties = Object.entries(tool.inputSchema?.properties ?? {});
 							const required = new Set(tool.inputSchema?.required ?? []);

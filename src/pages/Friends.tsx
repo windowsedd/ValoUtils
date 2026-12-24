@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { LoginRequiredPanel } from "@/components/login-required-panel";
 import type { Friend, FriendRequest, FriendsResponse } from "@/types/friends";
@@ -671,7 +672,7 @@ const Friends = () => {
 			</PageHeader>
 
 			<div ref={listScrollRef} className={pageBodyClass}>
-				{loading && <div className="flex-1 flex items-center justify-center text-[13px] text-(--text-muted)">{t("friends.loading")}</div>}
+				{loading && <PageLoading label={t("friends.loading")} />}
 
 				{!loading && loginRequired && (
 					<LoginRequiredPanel

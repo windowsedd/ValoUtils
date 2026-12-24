@@ -1,3 +1,4 @@
+import { InlineLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,7 +36,7 @@ export const CareerAccountStatus = ({ puuid }: { puuid: string }) => {
       {t("chat.refresh")}
     </button>
   }>
-    {!response ? <p role="status" className="p-2 text-[11px] text-(--text-muted)">{t("career.statusLoading")}</p> : <div className="space-y-4 break-words p-2 text-[11px]">
+    {!response ? <InlineLoading label={t("career.statusLoading")} className="p-2" /> : <div className="space-y-4 break-words p-2 text-[11px]">
       <section aria-label={t("career.penalties")}>
         <h3 className="mb-2 font-semibold text-(--text-primary)">{t("career.penalties")}</h3>
         {penalties === null ? <p role="status" className="text-(--text-muted)">{failure(response.success ? response.penalties : undefined)}</p> : penalties.length === 0 ?

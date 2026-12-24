@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import { LoginRequiredPanel } from "@/components/login-required-panel";
@@ -188,9 +189,7 @@ const onResponse = (message: any) => {
 
 			<div className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-6 ${embedded ? "" : "px-6 pt-4"}`}>
 				{loading && (
-					<div className="flex flex-1 items-center justify-center text-sm text-(--ink-faint)">
-						{t("inventory.loading")}
-					</div>
+					<PageLoading label={t("inventory.loading")} />
 				)}
 
 				{!loading && loginRequired && (

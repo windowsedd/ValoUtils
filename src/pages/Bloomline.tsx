@@ -1,3 +1,4 @@
+import { InlineLoading, PageLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -726,9 +727,7 @@ export const BloomlineContent = ({
               noteTitle={t("bloomline.statsNote")}
             />
             {detailLoading ? (
-              <p role="status" className="px-4 py-4 text-[12px] text-(--text-secondary)">
-                {t("bloomline.loadingStats")}
-              </p>
+              <InlineLoading label={t("bloomline.loadingStats")} className="px-4 py-4" />
             ) : detailError ? (
               <div role="alert" className="space-y-3 px-4 py-4">
                 <p className="text-[12px] text-(--signal-neg)">{detailError}</p>
@@ -889,9 +888,7 @@ const Bloomline = () => {
       ) : (
       <div className={pageBodyClass} lang={i18n.language}>
         {loading ? (
-          <p role="status" className="py-8 text-[13px] text-(--text-secondary)">
-            {t("bloomline.loading")}
-          </p>
+          <PageLoading label={t("bloomline.loading")} />
         ) : reply.code === "loginRequired" ? (
           <LoginRequiredPanel
             title={t("bloomline.loginRequired")}

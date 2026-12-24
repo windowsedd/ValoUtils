@@ -1,3 +1,4 @@
+import { InlineLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import type { GamePoint, MatchPlayer, MatchTimeline, MatchTimelineResponse, TimelineKill, TimelinePosition, TimelineRound } from "@/types/matches";
 import { abilitySlot, formatRoundTime, minimapPoint, onMinimap } from "@/util/match-minimap";
@@ -202,7 +203,7 @@ export const MatchTimelinePanel = ({ matchId, mapId, players, assets, highlightP
 			</button>
 			{open && (
 				<div className="border-t border-(--line) px-3 pt-2 pb-3">
-					{loading && <p className="py-2 text-[11px] text-(--text-muted)">{t("matches.timeline.loading")}</p>}
+					{loading && <InlineLoading label={t("matches.timeline.loading")} className="py-2" />}
 					{error && <p className="py-2 text-[11px] text-(--signal-neg)">{error}</p>}
 					{timeline && (
 						<TimelineBody

@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { MatchAiPanel } from "@/components/match-ai-panel";
 import { invoke } from "@tauri-apps/api/core";
 import { formatDpr } from "@/components/match-dpr";
@@ -338,7 +339,7 @@ const applyResponse = (message: any) => {
 
 			<div className={pageBodyClass}>
 				{loading && (
-					<div className="flex flex-1 items-center justify-center text-[12px] text-(--text-muted)">{t("matches.loading")}</div>
+					<PageLoading label={t("matches.loading")} />
 				)}
 
 				{!loading && loginRequired && (

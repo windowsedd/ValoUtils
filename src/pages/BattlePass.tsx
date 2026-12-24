@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import { LoginRequiredPanel } from "@/components/login-required-panel";
@@ -422,9 +423,7 @@ const onResponse = (message: any) => {
 				)}
 
 				{waiting && !loginRequired && !error && (
-					<div className="flex flex-1 items-center justify-center text-sm text-(--text-muted)">
-						{t("battlepass.loading")}
-					</div>
+					<PageLoading label={t("battlepass.loading")} />
 				)}
 
 				{!waiting && error && !loginRequired && (
