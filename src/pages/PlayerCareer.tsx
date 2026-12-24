@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { FriendMatchHistory } from "@/components/friends/friend-competitive-history";
 import { initialSeasonId } from "@/components/live-game/act-rank";
@@ -209,7 +210,7 @@ const PlayerCareer = () => {
 			{!ready && (
 				<div className={pageBodyClass}>
 					{loading && (
-						<div className="flex flex-1 items-center justify-center text-[12px] text-(--text-muted)">{t("career.loading")}</div>
+						<PageLoading label={t("career.loading")} />
 					)}
 
 					{!loading && loginRequired && (

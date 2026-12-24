@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import CustomButton from "@/components/button";
@@ -269,7 +270,7 @@ const read = useCallback(() => {
 			</div>
 
 			<div className={pageBodyClass}>
-				{loading && <div className="flex-1 flex items-center justify-center text-sm text-(--text-muted)">{t("logs.loading")}</div>}
+				{loading && <PageLoading label={t("logs.loading")} />}
 
 				{!loading && error && (
 					<div className="panel px-3 py-2 text-[12px] text-red-400">{error}</div>

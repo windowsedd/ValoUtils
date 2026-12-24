@@ -1,3 +1,4 @@
+import { PageLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { ActRankPanel } from "@/components/live-game/act-rank-panel";
 import { initialSeasonId, seasonFallbackLabel } from "@/components/live-game/act-rank";
@@ -165,7 +166,7 @@ const requestProfile = useCallback(() => {
 					)}
 				</div>
 
-				{loading && !profile && <div className="grid min-h-48 place-items-center text-[12px] text-(--text-muted)">{t("friends.profileLoading")}</div>}
+				{loading && !profile && <PageLoading label={t("friends.profileLoading")} className="min-h-48" />}
 				{error && !profile && (
 					<div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
 						<p className="text-[12px] text-(--signal-neg)">{error}</p>

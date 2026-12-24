@@ -1,3 +1,4 @@
+import { LoadingMark } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,7 +35,7 @@ export const ClientConfigWakeButton = ({ running, disabled = false, from, onRead
 				<span className="text-[11px] text-(--text-muted)">{t("common.configServerDown")}</span>
 				<button type="button" onClick={wake} disabled={busy || disabled}
 					className="flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-(--accent-border) bg-(--accent-soft) px-3 text-[12px] font-medium text-(--accent-selected) hover:bg-(--accent-soft-hover) disabled:cursor-not-allowed disabled:opacity-40">
-					<LuPower className="h-3 w-3" aria-hidden="true" />
+					{busy ? <LoadingMark className="size-3" /> : <LuPower className="h-3 w-3" aria-hidden="true" />}
 					{t(busy ? "common.configWaking" : "common.configWake")}
 				</button>
 			</div>

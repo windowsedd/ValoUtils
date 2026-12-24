@@ -1,3 +1,4 @@
+import { LoadingMark } from "@/components/loading";
 import CustomButton from "@/components/button";
 import { AiModelPicker } from "@/components/ai-model-picker";
 import { AI_EFFORT_FEATURES, AI_EFFORTS, type AiProvider, type AiProviderSettings, type AiSettings, type AiReply, type ReasoningEffort } from "@/util/ai";
@@ -871,6 +872,7 @@ const applyClientInfo = (msg: any) => {
 								disabled={certImporting}
 								className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-3 text-[11px] font-medium text-(--text-primary) hover:bg-(--surface-hover) disabled:opacity-40 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-150"
 							>
+								{certImporting && <LoadingMark className="mr-1.5 inline-block size-3 align-[-1px]" />}
 								{certImporting ? t("settings.importingPfx") : t("settings.importPfx")}
 							</button>
 						</div>

@@ -31,6 +31,13 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   once in `main.tsx`): unstyled Sonner with the app's tokens, bottom-right, up to 3
   expanded, colour on the icon only. It replaced goey-toast, whose overlapping
   stack, timestamps and blob-shaped description toasts looked broken.
+- **Loading states** use `src/components/loading.tsx`: `PageLoading` (centred, the
+  logo with its wrench turning over a sliding bar; `index.html`'s startup screen has the same shapes),
+  `InlineLoading` (one line in a panel) and `LoadingMark` alone inside a busy button. That small
+  mark is a crosshair that opens and closes. They move by transform only (`loading-wrench`,
+  `loading-bar`, `loading-spread` in `index.css`). Don't fade loading
+  states in: WebView2 pauses animations in an unfocused window. Chat and Live Game keep
+  their skeletons.
 - **SWR** — data fetching in the frontend
 - **tauri-plugin-updater** — auto-update via GitHub Releases (`latest.json`, minisign-signed)
 - **Aptabase** — anonymous analytics (hand-rolled HTTP ingest in `src-tauri/src/aptabase.rs`)

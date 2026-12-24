@@ -1,3 +1,4 @@
+import { LoadingMark } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { PageHeader, SectionCard, pageBodyClass } from "@/components/section-card";
 import { useState } from "react";
@@ -55,7 +56,7 @@ const SwaggerPage = ({ onBack }: SwaggerPageProps) => {
 							disabled={loading}
 							className="self-start flex h-7 items-center gap-2 px-3 rounded-[6px] bg-(--accent-soft) border border-(--accent-border) text-(--accent-selected) text-[12px] font-medium hover:bg-(--accent-soft-hover) disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-150"
 						>
-							<FaArrowUpRightFromSquare className="w-3 h-3" />
+							{loading ? <LoadingMark className="size-3" /> : <FaArrowUpRightFromSquare className="w-3 h-3" />}
 							{loading ? t("apiReference.loadingSpec") : t("apiReference.open")}
 						</button>
 

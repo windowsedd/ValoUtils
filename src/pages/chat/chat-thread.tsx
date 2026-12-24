@@ -1,3 +1,4 @@
+import { InlineLoading } from "@/components/loading";
 import type { ChatMessage, ChatRound } from "@/types/chat";
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { SystemLine } from "./chat-controller-state";
@@ -232,7 +233,7 @@ export const ChatThread = ({
 
 			{/* With nothing to show yet, the log holds skeleton bubbles instead. */}
 			{historyLoading && messages.length > 0 && (
-				<p className="shrink-0 px-3 pt-2 text-[11px] text-(--text-muted)">{labels.historyLoading}</p>
+				<InlineLoading label={labels.historyLoading} className="shrink-0 px-3 pt-2" />
 			)}
 
 			<div

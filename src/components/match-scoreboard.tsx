@@ -1,3 +1,4 @@
+import { InlineLoading } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { listenEvent } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
@@ -393,7 +394,7 @@ export const MatchScoreboard = ({
 	// Left click opens a player's duels right under their row (click again to
 	// close). Scoped to the match, so another match starts closed.
 	const [open, setOpen] = useState<{ matchId: string; puuid: string } | null>(null);
-	if (loading) return <p className="px-2 py-3 text-[11px] text-(--text-muted)">{t("matches.loadingDetails")}</p>;
+	if (loading) return <InlineLoading label={t("matches.loadingDetails")} className="px-2 py-3" />;
 	if (error) return <p className="px-2 py-3 text-[11px] text-(--signal-neg)">{error}</p>;
 	if (!details) return null;
 

@@ -1,3 +1,4 @@
+import { LoadingMark } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import { FriendProfile } from "@/components/friends/friend-profile";
@@ -279,8 +280,9 @@ const onResolved = useCallback((message: any) => {
 					<button
 						type="submit"
 						disabled={searching}
-						className="h-8 shrink-0 rounded-[6px] border border-(--accent-border) bg-(--accent-soft) px-3 text-[12px] font-medium text-(--accent-selected) transition-colors hover:bg-(--accent-soft-hover) disabled:cursor-not-allowed disabled:opacity-40"
+						className="flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-(--accent-border) bg-(--accent-soft) px-3 text-[12px] font-medium text-(--accent-selected) transition-colors hover:bg-(--accent-soft-hover) disabled:cursor-not-allowed disabled:opacity-40"
 					>
+						{searching && <LoadingMark className="size-3" />}
 						{searching ? t("tools.searching") : t("tools.search")}
 					</button>
 				</form>
