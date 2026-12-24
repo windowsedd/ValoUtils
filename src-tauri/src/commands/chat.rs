@@ -1837,32 +1837,67 @@ pub async fn chat_history(args: Vec<Value>, riot: State<'_, RiotState>) -> Resul
     })
 }
 
+/// The translator picked in Settings → Chat.
+struct TranslatorSettings {
+    provider: String,
+    source_language: String,
+    target_language: String,
+    deepl_key: String,
+}
+
+impl TranslatorSettings {
+    fn read(config: &ConfigStore) -> Self {
+        let text = |key: &str, default: &str| {
+            config
+                .get(key)
+                .and_then(|value| value.as_str().map(str::to_string))
+                .unwrap_or_else(|| default.to_string())
+        };
+        Self {
+            provider: text("translatorProvider", "google"),
+            source_language: text("translatorSourceLanguage", "auto"),
+            target_language: text("translatorTargetLanguage", "en"),
+            deepl_key: text("deeplApiKey", ""),
+        }
+    }
+}
+
+/// Translates up to `translate::MAX_LINES` chat lines at once (`args: [[text, …]]`).
+/// `translations` has one entry per line, null where that line failed.
+#[tauri::command]
+pub async fn chat_translate_lines(args: Vec<Value>, config: State<'_, ConfigStore>) -> Result<Value, ()> {
+    let lines: Vec<String> = args
+        .first()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|line| line.as_str().unwrap_or_default().to_string())
+        .collect();
+    let settings = TranslatorSettings::read(&config);
+    Ok(
+        match translate::translate_lines(
+            &lines,
+            &settings.provider,
+            &settings.source_language,
+            &settings.target_language,
+            &settings.deepl_key,
+        )
+        .await
+        {
+            Ok(translations) => json!({ "success": true, "translations": translations }),
+            Err(error) => json!({ "success": false, "error": error }),
+        },
+    )
+}
+
 #[tauri::command]
 pub async fn chat_translate(args: Vec<Value>, config: State<'_, ConfigStore>) -> Result<Value, ()> {
     let Some(text) = arg(&args, 0) else {
         return Ok(json!({ "success": false, "error": "no text" }));
     };
-    let target_language_arg = arg(&args, 1);
-
-    let provider = config
-        .get("translatorProvider")
-        .and_then(|v| v.as_str().map(|s| s.to_string()))
-        .unwrap_or_else(|| "google".into());
-    let source_language = config
-        .get("translatorSourceLanguage")
-        .and_then(|v| v.as_str().map(|s| s.to_string()))
-        .unwrap_or_else(|| "auto".into());
-    let default_target = config
-        .get("translatorTargetLanguage")
-        .and_then(|v| v.as_str().map(|s| s.to_string()))
-        .unwrap_or_else(|| "en".into());
-    let deepl_key = config
-        .get("deeplApiKey")
-        .and_then(|v| v.as_str().map(|s| s.to_string()))
-        .unwrap_or_default();
-    let target_language = target_language_arg
-        .filter(|s| !s.is_empty())
-        .unwrap_or(default_target);
+    let TranslatorSettings { provider, source_language, target_language: default_target, deepl_key } =
+        TranslatorSettings::read(&config);
+    let target_language = arg(&args, 1).filter(|s| !s.is_empty()).unwrap_or(default_target);
 
     Ok(
         match translate::translate_text(

@@ -133,6 +133,19 @@ pub struct SavedMatch {
     /// match-details request (or a signed-in account).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     speakers: Vec<SavedSpeaker>,
+    /// AI summaries by room (`team` or `all`), deleted along with the match.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    summaries: BTreeMap<String, SavedSummary>,
+}
+
+/// An AI summary the player asked for, kept so it isn't paid for twice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedSummary {
+    text: String,
+    /// Lines in the room when it was made; more now means it misses some.
+    lines: u64,
+    created_at: u64,
 }
 
 /// The Live Game roster for one match, as captured lines are matched against it.
@@ -401,6 +414,13 @@ fn match_uuid(cid: &str) -> Option<String> {
     Some(uuid.to_ascii_lowercase())
 }
 
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
 impl Archive {
     fn capture(&mut self, owner: &str, messages: &[Value], roster: Option<&LiveRoster>) -> bool {
         if owner.is_empty() {
@@ -429,6 +449,7 @@ impl Archive {
                     messages: Vec::new(),
                     details: None,
                     speakers: Vec::new(),
+                    summaries: BTreeMap::new(),
                 });
             let roster = roster.filter(|roster| roster.match_uuid == saved.match_uuid);
             // Party members are kept even when silent, so an export can hide their
@@ -485,10 +506,7 @@ impl Archive {
                     changed = true;
                 }
             } else {
-                saved.updated_at = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as u64;
+                saved.updated_at = now_millis();
                 saved.messages.push(message);
                 changed = true;
             }
@@ -796,6 +814,41 @@ fn remove_saved(path: &Path, owner: &str, uuid: &str) -> Result<bool, String> {
     let removed = archive.remove_match(owner, uuid);
     write(path, &archive)?;
     Ok(removed)
+}
+
+/// Longest summary kept; the prompt asks for about 500 words.
+const MAX_SUMMARY_CHARS: usize = 20_000;
+
+/// `args: [owner, matchUuid, room, text, lines]`: keeps the AI summary of a saved
+/// match's Team or All chat, replacing an earlier one. `saved` is false when the
+/// match was removed in the meantime.
+#[tauri::command]
+pub fn chat_saved_summary_set(args: Vec<Value>) -> Value {
+    let text = |index: usize| args.get(index).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    let (owner, uuid, room) = (text(0), text(1).to_ascii_lowercase(), text(2));
+    let summary = SavedSummary {
+        text: text(3).chars().take(MAX_SUMMARY_CHARS).collect(),
+        lines: args.get(4).and_then(Value::as_u64).unwrap_or(0),
+        created_at: now_millis(),
+    };
+    if owner.is_empty() || !is_match_uuid(&uuid) || !matches!(room.as_str(), "team" | "all") || summary.text.is_empty() {
+        return serde_json::json!({ "success": false, "error": "No summary given." });
+    }
+    match save_summary(&history_path(), &owner, &uuid, room, summary) {
+        Ok(saved) => serde_json::json!({ "success": true, "saved": saved }),
+        Err(error) => serde_json::json!({ "success": false, "error": error }),
+    }
+}
+
+fn save_summary(path: &Path, owner: &str, uuid: &str, room: String, summary: SavedSummary) -> Result<bool, String> {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut archive = read(path)?;
+    let Some(saved) = archive.accounts.get_mut(owner).and_then(|matches| matches.get_mut(uuid)) else {
+        return Ok(false);
+    };
+    saved.summaries.insert(room, summary);
+    write(path, &archive)?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -1142,6 +1195,25 @@ mod tests {
         archive.accounts.get_mut("me").unwrap().get_mut(MATCH).unwrap().details = Some(details);
         write(&path, &archive).unwrap();
         assert_eq!(lookup_details(&path, "me", MATCH).unwrap(), DetailsLookup::Needed);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn summaries_survive_new_lines_and_go_with_their_match() {
+        let dir = std::env::temp_dir().join(format!("valoutils-chat-summary-{}", std::process::id()));
+        let path = dir.join("history.json");
+        let summary = |text: &str| SavedSummary { text: text.into(), lines: 1, created_at: 5 };
+        update(&path, "me", &[line("all", "a")], None, || true).unwrap();
+        assert!(save_summary(&path, "me", MATCH, "all".into(), summary("old")).unwrap());
+        assert!(save_summary(&path, "me", MATCH, "all".into(), summary("new")).unwrap());
+        assert!(!save_summary(&path, "someone-else", MATCH, "all".into(), summary("x")).unwrap());
+        let matches = update(&path, "me", &[line("all", "b")], None, || true).unwrap();
+        assert_eq!(matches[0].summaries.len(), 1);
+        assert_eq!(matches[0].summaries["all"], summary("new"));
+        assert!(remove_saved(&path, "me", MATCH).unwrap());
+        assert!(!save_summary(&path, "me", MATCH, "all".into(), summary("late")).unwrap());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("new"));
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }

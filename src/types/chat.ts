@@ -125,6 +125,13 @@ export type SavedSpeaker = {
   inMyParty?: boolean;
 };
 
+export type SavedSummary = {
+  text: string;
+  /** Lines in the room when it was made. */
+  lines: number;
+  createdAt: number;
+};
+
 export type SavedChatMatch = {
   matchUuid: string;
   updatedAt: number;
@@ -133,6 +140,8 @@ export type SavedChatMatch = {
   details?: SavedMatchDetails;
   /** Speakers named from the Live Game roster when their lines were captured. */
   speakers?: SavedSpeaker[];
+  /** AI summaries already made, by room. */
+  summaries?: Partial<Record<"team" | "all", SavedSummary>>;
 };
 
 export type SavedMatchDetailsResponse =

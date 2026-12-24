@@ -1,4 +1,4 @@
-use crate::ai::{self, AiRequest};
+use crate::ai::{self, AiFeature, AiRequest};
 use serde_json::{json, Value};
 fn failure(error: ai::AiError) -> Value {
     json!({"success":false,"error":error.to_string(),"code":error.code()})
@@ -25,6 +25,7 @@ pub async fn ai_crosshair_generate(args: Vec<Value>) -> Value {
     };
     let prompt = ai::prompts::crosshair_request(description);
     match ai::complete(AiRequest {
+        feature: AiFeature::General,
         system: ai::prompts::CROSSHAIR_DESIGNER,
         prompt: &prompt,
         max_tokens: 500,
@@ -58,25 +59,41 @@ pub async fn ai_models(provider: Value, settings: Value) -> Value {
         Err(error) => failure(error),
     }
 }
+/// Sends one tiny request with the main reasoning effort and one per other level a
+/// feature uses. `refusedEfforts` names the levels this model turned down.
 #[tauri::command]
 pub async fn ai_test() -> Value {
+    const REQUEST: AiRequest<'static> = AiRequest {
+        feature: AiFeature::General,
+        system: "Reply with OK",
+        prompt: "Reply with OK",
+        max_tokens: 16,
+        timeout: ai::REQUEST_TIMEOUT,
+    };
     let cfg = ai::config();
-    match ai::complete_with_config(
-        &cfg,
-        AiRequest {
-            system: "Reply with OK",
-            prompt: "Reply with OK",
-            max_tokens: 16,
-            timeout: ai::REQUEST_TIMEOUT,
-        },
-    )
-    .await
-    {
-        Ok(text) => {
-            json!({"success":true,"provider":cfg.provider.map(|p| p.id()),"model":cfg.model,"text":text})
+    let mut refused = Vec::new();
+    let text = match ai::complete_reporting_effort(&cfg, &REQUEST).await {
+        Ok((text, used)) => {
+            if !used {
+                refused.extend(cfg.effort.map(ai::ReasoningEffort::id));
+            }
+            text
         }
-        Err(error) => failure(error),
+        Err(error) => return failure(error),
+    };
+    let mut others = tokio::task::JoinSet::new();
+    for effort in cfg.other_efforts() {
+        let cfg = cfg.with_effort(Some(effort));
+        others.spawn(async move { (effort, ai::complete_reporting_effort(&cfg, &REQUEST).await) });
     }
+    while let Some(Ok((effort, reply))) = others.join_next().await {
+        match reply {
+            Ok((_, true)) => {}
+            Ok((_, false)) => refused.push(effort.id()),
+            Err(error) => return failure(error),
+        }
+    }
+    json!({"success":true,"provider":cfg.provider.map(|p| p.id()),"model":cfg.model,"text":text,"refusedEfforts":refused})
 }
 
 /// The app language to answer in, from the second argument.
@@ -103,10 +120,13 @@ pub async fn ai_chat_summarize(args: Vec<Value>) -> Value {
     let system = ai::prompts::CHAT_SUMMARY.replace("{language}", reply_language(&args));
     let prompt = ai::prompts::chat_summary_request(transcript);
     match ai::complete(AiRequest {
+        feature: AiFeature::Summary,
         system: &system,
         prompt: &prompt,
-        max_tokens: 1_200,
-        timeout: ai::REQUEST_TIMEOUT,
+        // About 500 words, with room for languages that take more tokens per word
+        // and for compatible models that think without being asked.
+        max_tokens: 4_000,
+        timeout: ai::REQUEST_TIMEOUT * 2,
     })
     .await
     {
@@ -127,6 +147,7 @@ pub async fn ai_match_analyze(args: Vec<Value>) -> Value {
     let system = ai::prompts::MATCH_COACH.replace("{language}", reply_language(&args));
     let prompt = ai::prompts::match_request(context);
     match ai::complete(AiRequest {
+        feature: AiFeature::Summary,
         system: &system,
         prompt: &prompt,
         max_tokens: 900,

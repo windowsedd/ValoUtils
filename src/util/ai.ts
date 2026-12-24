@@ -3,7 +3,28 @@ import { useEffect, useState } from "react";
 import { reportIpcError } from "./ipc";
 
 export type AiProvider = "none" | "anthropic" | "openai" | "gemini" | "compatible";
-export type AiProviderSettings = { apiKey: string; model: string; baseUrl?: string };
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+/** Features that can have their own effort (`AiConfig::effort_for` in ai/mod.rs). */
+export const AI_EFFORT_FEATURES = ["translation", "bot", "summary"] as const;
+export type AiEffortFeature = (typeof AI_EFFORT_FEATURES)[number];
+export type AiProviderSettings = {
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+  /** Empty or missing leaves the model at its own default. */
+  reasoningEffort?: ReasoningEffort | "";
+  /** Features with their own effort; missing follows `reasoningEffort`, "auto" is the model's default. */
+  featureEfforts?: Partial<Record<AiEffortFeature, ReasoningEffort | "auto" | "">>;
+  /** Compatible endpoints only; empty sends ValoUtils/<version>. */
+  userAgent?: string;
+};
+/** Levels each provider has (same list as `ReasoningEffort::parse` in ai/mod.rs); a model may support fewer. */
+export const AI_EFFORTS: Record<Exclude<AiProvider, "none">, readonly ReasoningEffort[]> = {
+  anthropic: ["low", "medium", "high", "xhigh", "max"],
+  openai: ["none", "minimal", "low", "medium", "high", "xhigh"],
+  gemini: ["minimal", "low", "medium", "high", "xhigh"],
+  compatible: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+};
 export type AiSettings = {
   aiProvider: AiProvider;
   aiProviders: Partial<Record<Exclude<AiProvider, "none">, AiProviderSettings>>;
@@ -59,6 +80,8 @@ export type AiReply = {
   text?: string;
   provider?: string;
   model?: string;
+  /** `ai_test`: chosen reasoning efforts the model refused. */
+  refusedEfforts?: ReasoningEffort[];
   error?: string;
   code?: string;
 };

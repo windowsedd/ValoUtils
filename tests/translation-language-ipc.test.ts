@@ -8,9 +8,13 @@ const types = readFileSync(join(root, "src/types/chat.ts"), "utf8");
 
 describe("translation IPC language contract", () => {
   test("reads source config and passes source plus target to translation", () => {
-    expect(command).toContain('.get("translatorSourceLanguage")');
+    expect(command).toContain('source_language: text("translatorSourceLanguage", "auto")');
+    expect(command).toContain('target_language: text("translatorTargetLanguage", "en")');
     expect(command).toMatch(
       /translate::translate_text\([\s\S]*?&source_language,\s*&target_language,/,
+    );
+    expect(command).toMatch(
+      /translate::translate_lines\([\s\S]*?&settings\.source_language,\s*&settings\.target_language,/,
     );
   });
 

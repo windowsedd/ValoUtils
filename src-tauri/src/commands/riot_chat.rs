@@ -920,6 +920,7 @@ pub(crate) async fn prepare_ascii_for_bot(
 /// Runs one AI completion and flattens it to a single chat line.
 async fn ai_chat_line(system: &str, prompt: &str, max_chars: usize) -> Result<String, RiotError> {
     let text = crate::ai::complete(crate::ai::AiRequest {
+        feature: crate::ai::AiFeature::Bot,
         system,
         prompt,
         max_tokens: 400,

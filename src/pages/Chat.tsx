@@ -36,6 +36,7 @@ import { savedMatchList, savedMatchMessages, savedMatchSpeakers, savedSenderOuts
 import { buildChatTranscript } from "./chat/chat-summary";
 import { exportFileName, type ExportPlayer } from "./chat/chat-export";
 import { ChatSummaryCard, SavedChatTools, useChatSummary } from "./chat/saved-chat-tools";
+import { useChatTranslation } from "./chat/use-chat-translation";
 import { ChatHistoryPanel } from "./chat/chat-history-panel";
 import { SavedMatchScoreboard } from "./chat/saved-match-scoreboard";
 import { useSavedHistoryAccounts } from "./chat/use-saved-history-accounts";
@@ -190,7 +191,8 @@ const Chat = () => {
 	const historyOwnerName =
 		history.names[history.owner.toLowerCase()] ||
 		(historyOwner?.puuid === ownerPuuid && history.owner === ownerPuuid ? historyOwner.name : "");
-	const historyMessages = savedMatchMessages(savedMatch, historyRoom);
+	const historyMessages = useMemo(() => savedMatchMessages(savedMatch, historyRoom), [savedMatch, historyRoom]);
+	const chatTranslation = useChatTranslation(`${savedMatch?.matchUuid ?? ""}:${historyRoom}`, historyMessages);
 	const savedSides = useMemo(() => savedMatchSpeakers(savedMatch), [savedMatch]);
 	const savedRoster = useMemo(
 		() => savedSpeakerRoster(savedSides, history.names),
@@ -438,7 +440,7 @@ const Chat = () => {
 	];
 	const savedChatRef = useRef<HTMLDivElement | null>(null);
 	const savedMapName = localize(savedMap?.name);
-	const chatSummary = useChatSummary(`${savedMatch?.matchUuid ?? ""}:${historyRoom}`, () => {
+	const chatTranscript = () => {
 		const details = savedMatch?.details;
 		const facts = [
 			savedMapName && `Map: ${savedMapName}`,
@@ -451,7 +453,11 @@ const Chat = () => {
 			agentNameOf,
 			facts.filter(Boolean).join(" · "),
 		);
-	});
+	};
+	const chatSummary = useChatSummary(
+		{ owner: history.owner, matchUuid: savedMatch?.matchUuid ?? "", room: historyRoom },
+		{ saved: savedMatch?.summaries?.[historyRoom], lines: historyMessages.length, transcript: chatTranscript },
+	);
 	const historyView = !savedMatch ? (
 		<div className="flex min-h-0 flex-1 items-center justify-center px-8 text-center text-[12px] leading-5 text-(--text-muted)">
 			{t("chat.noSavedMatches")}
@@ -497,6 +503,7 @@ const Chat = () => {
 							fileName={exportFileName(savedMapName, savedMatch.details?.startMillis || savedMatch.updatedAt)}
 							players={exportPlayers}
 							summary={chatSummary}
+							translation={chatTranslation}
 							disabled={historyMessages.length === 0}
 						/>
 					)
@@ -515,7 +522,7 @@ const Chat = () => {
 					systemLines={[]}
 					historyLoading={false}
 					historyError={null}
-					translatedByMessageId={controller.translatedByMessageId}
+					translatedByMessageId={{ ...chatTranslation.translations, ...controller.translatedByMessageId }}
 					translationErrorByMessageId={controller.translationErrorByMessageId}
 					translatingMessageId={controller.translatingMessageId}
 					labels={threadLabels}

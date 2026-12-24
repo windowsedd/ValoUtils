@@ -300,18 +300,13 @@ pub async fn translate_text(
         if !crate::ai::is_configured() {
             return Err(crate::ai::AiError::NotConfigured.to_string());
         }
-        let name = |code: &str| {
-            language_catalog()
-                .iter()
-                .find(|e| e.provider == "google" && e.code == code)
-                .map(|e| e.english_name.as_str())
-        };
         let prompt = crate::ai::prompts::translate_request(
-            name(&target).unwrap_or(target.as_str()),
-            name(&source).filter(|_| source != "auto"),
+            google_language_name(&target).unwrap_or(target.as_str()),
+            google_language_name(&source).filter(|_| source != "auto"),
             text,
         );
         let translated = crate::ai::complete(crate::ai::AiRequest {
+            feature: crate::ai::AiFeature::Translation,
             system: crate::ai::prompts::TRANSLATE,
             prompt: &prompt,
             max_tokens: (text.len().saturating_mul(2).saturating_add(64)).min(1024) as u32,
@@ -324,20 +319,7 @@ pub async fn translate_text(
         if deepl_api_key.trim().is_empty() {
             return Err("DeepL API key is required.".into());
         }
-        let endpoint = if deepl_api_key.ends_with(":fx") {
-            "https://api-free.deepl.com/v2/translate"
-        } else {
-            "https://api.deepl.com/v2/translate"
-        };
-        let client = reqwest::Client::new();
-        let response = client
-            .post(endpoint)
-            .header("Authorization", format!("DeepL-Auth-Key {deepl_api_key}"))
-            .form(&deepl_form(text, &source, &target))
-            .send()
-            .await
-            .map_err(|_| translation_failed())?;
-        let body = json_from_response(response).await?;
+        let body = deepl_request(&deepl_form(text, &source, &target), deepl_api_key).await?;
         let (text, detected) = deepl_translation_from_body(&body)?;
         (
             text,
@@ -362,6 +344,211 @@ pub async fn translate_text(
         source_language: detected_source,
         target_language: target,
     })
+}
+
+/// Most lines one [`translate_lines`] call takes; DeepL allows 50 texts per request.
+pub const MAX_LINES: usize = 40;
+/// Keeps a group's text well inside the length of a request address.
+const GOOGLE_GROUP_CHARS: usize = 1_200;
+
+/// Translates several chat lines, each in its own detected language. A line that
+/// couldn't be translated is `None`; an error means none could.
+pub async fn translate_lines(
+    lines: &[String],
+    provider: &str,
+    source_language: &str,
+    target_language: &str,
+    deepl_api_key: &str,
+) -> Result<Vec<Option<String>>, String> {
+    if lines.is_empty() {
+        return Ok(Vec::new());
+    }
+    if lines.len() > MAX_LINES {
+        return Err(format!("At most {MAX_LINES} lines can be translated at once."));
+    }
+    let language = |role: &str, value: &str, fallback: &str| {
+        let value = value.trim();
+        normalize_language(provider, role, if value.is_empty() { fallback } else { value })
+    };
+    match provider {
+        "google" => {
+            // Checked once here rather than failing line by line.
+            language("source", source_language, "auto")?;
+            language("target", target_language, "en")?;
+            translate_lines_with_google(lines, source_language, target_language).await
+        }
+        "deepl" => {
+            if deepl_api_key.trim().is_empty() {
+                return Err("DeepL API key is required.".into());
+            }
+            let source = language("source", source_language, "auto")?;
+            let target = language("target", target_language, "en-US")?;
+            let mut form: Vec<(&str, String)> = lines.iter().map(|line| ("text", line.clone())).collect();
+            form.extend(deepl_form("", &source, &target).into_iter().filter(|(key, _)| *key != "text"));
+            let body = deepl_request(&form, deepl_api_key).await?;
+            deepl_lines_from_body(&body, lines.len())
+        }
+        "ai" => {
+            let source = language("source", source_language, "auto")?;
+            let target = language("target", target_language, "en")?;
+            let prompt = crate::ai::prompts::translate_lines_request(
+                google_language_name(&target).unwrap_or(target.as_str()),
+                google_language_name(&source).filter(|_| source != "auto"),
+                lines,
+            );
+            let size: usize = lines.iter().map(|line| line.len() + 16).sum();
+            let reply = crate::ai::complete(crate::ai::AiRequest {
+                feature: crate::ai::AiFeature::Translation,
+                system: crate::ai::prompts::TRANSLATE_LINES,
+                prompt: &prompt,
+                max_tokens: size.saturating_mul(2).clamp(256, 8_000) as u32,
+                timeout: crate::ai::REQUEST_TIMEOUT * 2,
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            numbered_lines_from_reply(&reply, lines.len())
+        }
+        _ => Err(format!("Unsupported translation provider '{provider}'.")),
+    }
+}
+
+/// The writing system a line is mostly in, by its first telling letter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Script {
+    Han,
+    Kana,
+    Hangul,
+    Latin,
+    Other,
+}
+
+fn script_of(line: &str) -> Script {
+    let script = |c: char| match c {
+        '\u{3040}'..='\u{30ff}' => Script::Kana,
+        '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}' => Script::Hangul,
+        '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' => Script::Han,
+        c if (c as u32) < 0x250 => Script::Latin,
+        _ => Script::Other,
+    };
+    let scripts: Vec<Script> = line.chars().filter(|c| c.is_alphabetic()).map(script).collect();
+    // Kana marks Japanese even among kanji, and Chinese or Korean lines often mix in English.
+    [Script::Kana, Script::Hangul, Script::Han, Script::Other]
+        .into_iter()
+        .find(|script| scripts.contains(script))
+        .unwrap_or(Script::Latin)
+}
+
+/// Line numbers grouped so each group fits one Google request. Google detects one
+/// language per request, so scripts are kept apart.
+fn google_groups(lines: &[String]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<(Script, usize, Vec<usize>)> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let (script, size) = (script_of(line), line.chars().count() + 1);
+        match groups.iter_mut().rev().find(|(kind, ..)| *kind == script) {
+            Some((_, total, group)) if *total + size <= GOOGLE_GROUP_CHARS => {
+                *total += size;
+                group.push(index);
+            }
+            _ => groups.push((script, size, vec![index])),
+        }
+    }
+    groups.into_iter().map(|(.., group)| group).collect()
+}
+
+/// Google's web endpoint limits how often it may be asked, so lines are sent
+/// together, one request at a time, and the first refusal ends the batch.
+async fn translate_lines_with_google(lines: &[String], source: &str, target: &str) -> Result<Vec<Option<String>>, String> {
+    let mut translated = vec![None; lines.len()];
+    let mut groups = google_groups(lines);
+    groups.reverse();
+    while let Some(group) = groups.pop() {
+        // A line break inside a message would shift every line after it.
+        let text = group
+            .iter()
+            .map(|&index| lines[index].split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let reply = match translate_text(&text, "google", source, target, "").await {
+            Ok(result) => result.text,
+            Err(error) if translated.iter().all(Option::is_none) => return Err(error),
+            Err(_) => break,
+        };
+        let parts: Vec<&str> = reply.split('\n').collect();
+        if parts.len() == group.len() {
+            for (index, part) in group.into_iter().zip(parts) {
+                translated[index] = Some(part.trim().to_string()).filter(|part| !part.is_empty());
+            }
+        } else if group.len() > 1 {
+            // Google merged or split lines: ask again in halves.
+            let (first, second) = group.split_at(group.len() / 2);
+            groups.push(second.to_vec());
+            groups.push(first.to_vec());
+        } else {
+            translated[group[0]] = Some(parts.join(" "));
+        }
+    }
+    Ok(translated)
+}
+
+fn deepl_lines_from_body(body: &Value, count: usize) -> Result<Vec<Option<String>>, String> {
+    let translations = body
+        .get("translations")
+        .and_then(Value::as_array)
+        .filter(|translations| translations.len() == count)
+        .ok_or("DeepL translation returned no text.")?;
+    Ok(translations
+        .iter()
+        .map(|entry| entry.get("text").and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_string))
+        .collect())
+}
+
+/// Reads the numbered JSON object an AI replied with, tolerating a code fence and
+/// lines it left out.
+fn numbered_lines_from_reply(reply: &str, count: usize) -> Result<Vec<Option<String>>, String> {
+    const UNREADABLE: &str = "The AI provider didn't return a usable translation. Try again.";
+    let object: Value = reply
+        .find('{')
+        .zip(reply.rfind('}'))
+        .and_then(|(start, end)| reply.get(start..=end))
+        .and_then(|object| serde_json::from_str(object).ok())
+        .ok_or(UNREADABLE)?;
+    let lines: Vec<Option<String>> = (1..=count)
+        .map(|number| {
+            object
+                .get(number.to_string())
+                .and_then(Value::as_str)
+                .map(|line| line.trim().to_string())
+                .filter(|line| !line.is_empty())
+        })
+        .collect();
+    if lines.iter().all(Option::is_none) {
+        return Err(UNREADABLE.into());
+    }
+    Ok(lines)
+}
+
+/// English name of a Google language code, as the AI prompts name languages.
+fn google_language_name(code: &str) -> Option<&'static str> {
+    language_catalog()
+        .iter()
+        .find(|entry| entry.provider == "google" && entry.code == code)
+        .map(|entry| entry.english_name.as_str())
+}
+
+async fn deepl_request(form: &[(&str, String)], api_key: &str) -> Result<Value, String> {
+    let endpoint = if api_key.ends_with(":fx") {
+        "https://api-free.deepl.com/v2/translate"
+    } else {
+        "https://api.deepl.com/v2/translate"
+    };
+    let response = reqwest::Client::new()
+        .post(endpoint)
+        .header("Authorization", format!("DeepL-Auth-Key {api_key}"))
+        .form(form)
+        .send()
+        .await
+        .map_err(|_| translation_failed())?;
+    json_from_response(response).await
 }
 
 fn google_translation_from_body(body: &Value) -> Result<(String, Option<String>), String> {
@@ -416,12 +603,17 @@ fn normalize_detected_language(code: &str) -> String {
 }
 
 const TRANSLATION_FAILED: &str = "Translation failed.";
+const TRANSLATOR_BUSY: &str =
+    "The translator is refusing requests for now. Try again later or pick another one in Settings.";
 
 fn translation_failed() -> String {
     TRANSLATION_FAILED.into()
 }
 
 fn json_from_http_body(status: reqwest::StatusCode, raw: &str) -> Result<Value, String> {
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(TRANSLATOR_BUSY.into());
+    }
     if !status.is_success() {
         return Err(translation_failed());
     }
@@ -457,6 +649,63 @@ async fn translate_with_google_web(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ai_lines_are_matched_by_number_and_missing_ones_stay_empty() {
+        let reply = "```json\n{\"2\": \"gg\", \"1\": \" hello \", \"3\": \"\"}\n```";
+        assert_eq!(
+            numbered_lines_from_reply(reply, 4).unwrap(),
+            vec![Some("hello".into()), Some("gg".into()), None, None]
+        );
+        assert!(numbered_lines_from_reply("Sorry, I can't.", 2).is_err());
+        assert!(numbered_lines_from_reply("{\"9\": \"x\"}", 2).is_err());
+        assert!(numbered_lines_from_reply("} {", 1).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "calls Google's live translation endpoint"]
+    async fn google_translates_mixed_languages_line_by_line_in_order() {
+        // "Good morning", "nice shot", "good morning" and "thank you" in Chinese, English and Korean.
+        let lines = ["\u{65e9}\u{5b89}", "nice shot", "\u{c88b}\u{c740} \u{c544}\u{ce68}", "\u{8b1d}\u{8b1d}\u{4f60}"].map(String::from);
+        let translated = translate_lines(&lines, "google", "auto", "en", "").await.unwrap();
+        let translated: Vec<String> = translated.into_iter().flatten().map(|line| line.to_lowercase()).collect();
+        assert_eq!(translated.len(), 4, "{translated:?}");
+        assert!(translated[0].contains("morning") && translated[2].contains("morning"), "{translated:?}");
+        assert!(translated[1].contains("shot") && translated[3].contains("thank"), "{translated:?}");
+    }
+
+    #[test]
+    fn google_lines_are_grouped_by_script_in_few_requests() {
+        let han = "\u{592a}\u{626f}\u{4e86}";
+        let lines = [han, "gg", "\u{c548}\u{b155}", "lol ok", "ff \u{5427}", "\u{304b}\u{3063}\u{3053}\u{3044}\u{4e00}"].map(String::from);
+        assert_eq!(google_groups(&lines), vec![vec![0, 4], vec![1, 3], vec![2], vec![5]]);
+        let long = vec!["x".repeat(700); 3];
+        assert_eq!(google_groups(&long), vec![vec![0], vec![1], vec![2]]);
+        assert_eq!(google_groups(&vec!["gg wp all".to_string(); MAX_LINES]).len(), 1);
+    }
+
+    #[test]
+    fn a_rate_limit_says_so_instead_of_a_plain_failure() {
+        let error = json_from_http_body(reqwest::StatusCode::TOO_MANY_REQUESTS, "<html>").unwrap_err();
+        assert_eq!(error, TRANSLATOR_BUSY);
+    }
+
+    #[test]
+    fn deepl_lines_keep_their_order_and_must_match_the_request() {
+        let body = serde_json::json!({"translations":[{"text":"a"},{"text":""}]});
+        assert_eq!(deepl_lines_from_body(&body, 2).unwrap(), vec![Some("a".into()), None]);
+        assert!(deepl_lines_from_body(&body, 3).is_err());
+    }
+
+    #[tokio::test]
+    async fn line_batches_check_their_size_and_provider_before_any_request() {
+        assert_eq!(translate_lines(&[], "google", "auto", "en", "").await.unwrap(), Vec::<Option<String>>::new());
+        let many = vec!["x".to_string(); MAX_LINES + 1];
+        assert!(translate_lines(&many, "google", "auto", "en", "").await.is_err());
+        let one = ["x".to_string()];
+        assert!(translate_lines(&one, "deepl", "auto", "en-US", " ").await.is_err());
+        assert!(translate_lines(&one, "nope", "auto", "en", "").await.is_err());
+    }
 
     #[test]
     fn validates_roles_from_shared_catalog() {
@@ -590,7 +839,7 @@ mod tests {
             "Translation failed."
         );
         assert_eq!(
-            json_from_http_body(reqwest::StatusCode::TOO_MANY_REQUESTS, "rate limited")
+            json_from_http_body(reqwest::StatusCode::BAD_GATEWAY, "bad gateway")
                 .unwrap_err(),
             "Translation failed."
         );
