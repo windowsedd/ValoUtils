@@ -38,6 +38,14 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   `loading-bar`, `loading-spread` in `index.css`). Don't fade loading
   states in: WebView2 pauses animations in an unfocused window. Chat and Live Game keep
   their skeletons.
+- **Font and size** (Settings → General → Appearance): `src/util/appearance.ts`, started from
+  `main.tsx`, kept in localStorage (`valoutils.font`, `.font-custom`, `.size`). Fonts replace
+  `--font-ui` / `--font-numbers`; so give text no fixed `font-family`. Each cute font is a stack
+  with Chinese and Korean partners from Google Fonts, fetched when chosen or when the picker
+  shows; small ones get `size-adjust` on their own faces only (`scaleFaces`), and faked bold is
+  off. Custom takes any font installed in Windows. Size (80–200%) is the webview's own zoom
+  (`core:webview:allow-set-webview-zoom`), held back by `fittingSize` so pages never get less
+  than the 760×560 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it.
 - **SWR** — data fetching in the frontend
 - **tauri-plugin-updater** — auto-update via GitHub Releases (`latest.json`, minisign-signed)
 - **Aptabase** — anonymous analytics (hand-rolled HTTP ingest in `src-tauri/src/aptabase.rs`)

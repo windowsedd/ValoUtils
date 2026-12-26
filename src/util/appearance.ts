@@ -1,0 +1,167 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+/**
+ * Font and interface size (Settings → General → Appearance). Both are kept in
+ * localStorage, like the language, so they apply before the first page paints.
+ */
+export type FontId = "default" | "huninn" | "fredoka" | "nunito" | "gaegu" | "cute" | "custom";
+
+type FontPreset = {
+	id: Exclude<FontId, "default" | "custom">;
+	/** The font's own name; not translated. */
+	name: string;
+	/** Google Fonts families, loaded only once the font is needed. */
+	google: string;
+	/** Latin first, then partners for Chinese and Korean, so every language matches. */
+	stack: string;
+	/** Families drawn much smaller than the others, with the percent to enlarge them by. */
+	scale?: Record<string, number>;
+};
+
+export const CUTE_FONTS: readonly FontPreset[] = [
+	{ id: "huninn", name: "Huninn 粉圓", google: "family=Huninn&family=Jua", stack: '"Huninn", "Jua"' },
+	{ id: "fredoka", name: "Fredoka", google: "family=Fredoka:wght@400..700&family=Huninn&family=Jua", stack: '"Fredoka", "Huninn", "Jua"' },
+	{ id: "nunito", name: "Nunito", google: "family=Nunito:wght@400..800&family=Huninn&family=Jua", stack: '"Nunito", "Huninn", "Jua"' },
+	{ id: "gaegu", name: "Gaegu", google: "family=Gaegu:wght@400;700&family=LXGW+WenKai+TC:wght@400;700", stack: '"Gaegu", "LXGW WenKai TC"', scale: { Gaegu: 122 } },
+	{ id: "cute", name: "Cute Font", google: "family=Cute+Font&family=Huninn", stack: '"Cute Font", "Huninn"', scale: { "Cute Font": 145 } },
+];
+
+const FALLBACK = '"Archivo", "Segoe UI", sans-serif';
+
+const FONT_KEY = "valoutils.font";
+const CUSTOM_FONT_KEY = "valoutils.font-custom";
+const SIZE_KEY = "valoutils.size";
+
+/** A family name as typed, without the characters that would end a CSS string. */
+export const cleanFontName = (name: string) => name.replace(/["\\\n\r;{}]/g, "").trim().slice(0, 80);
+
+const preset = (id: FontId) => CUTE_FONTS.find((font) => font.id === id);
+
+/** The CSS for a choice, or null for the app's own font. */
+export const fontStack = (id: FontId, custom = ""): string | null => {
+	const own = preset(id)?.stack ?? (id === "custom" && cleanFontName(custom) ? `"${cleanFontName(custom)}"` : "");
+	return own ? `${own}, ${FALLBACK}` : null;
+};
+
+export const savedFont = (): FontId => {
+	const saved = localStorage.getItem(FONT_KEY) as FontId | null;
+	return saved && (saved === "custom" || preset(saved)) ? saved : "default";
+};
+export const savedCustomFont = () => localStorage.getItem(CUSTOM_FONT_KEY) ?? "";
+
+/** Adds `size-adjust` to the faces of the families in `scale`, leaving their partners alone. */
+export const scaleFaces = (css: string, scale: Record<string, number> = {}) =>
+	css.replace(/@font-face\s*{\s*font-family:\s*'([^']+)';/g, (rule, family: string) =>
+		scale[family] ? `${rule}\n  size-adjust: ${scale[family]}%;` : rule,
+	);
+
+const loading = new Set<FontId>();
+/** Adds a font's Google stylesheet once. Offline, the fallback fonts stay until a later try. */
+export const loadFont = async (id: FontId) => {
+	const font = preset(id);
+	if (!font || loading.has(id)) return;
+	loading.add(id);
+	try {
+		const reply = await fetch(`https://fonts.googleapis.com/css2?${font.google}&display=swap`);
+		if (!reply.ok) throw new Error(`Google Fonts answered ${reply.status}`);
+		const style = document.createElement("style");
+		style.dataset.font = id;
+		style.textContent = scaleFaces(await reply.text(), font.scale);
+		document.head.append(style);
+	} catch (error) {
+		loading.delete(id);
+		console.warn(`Could not load the ${font.name} font`, error);
+	}
+};
+
+const applyFont = (id: FontId, custom: string) => {
+	void loadFont(id);
+	const root = document.documentElement.style;
+	const stack = fontStack(id, custom);
+	for (const [name, value] of [
+		["--font-ui", stack],
+		// Numbers use the monospace font by default, which would stand out.
+		["--font-numbers", stack],
+		["--font-features", stack ? "normal" : null],
+		// Most cute fonts have one weight; a faked bold clogs dense Chinese characters.
+		["--font-synthesis", preset(id) ? "none" : null],
+	] as const) {
+		if (value) root.setProperty(name, value);
+		else root.removeProperty(name);
+	}
+};
+
+export const setFont = (id: FontId, custom = savedCustomFont()) => {
+	localStorage.setItem(FONT_KEY, id);
+	localStorage.setItem(CUSTOM_FONT_KEY, cleanFontName(custom));
+	applyFont(id, custom);
+};
+
+/** Whether Windows has the font: text drawn with it differs from both fallbacks. */
+export const isFontInstalled = (name: string): boolean => {
+	const family = cleanFontName(name);
+	const context = document.createElement("canvas").getContext("2d");
+	if (!family || !context) return false;
+	const width = (font: string) => {
+		context.font = `72px ${font}`;
+		return context.measureText("mmMwWLli10O&字한").width;
+	};
+	return ["monospace", "serif"].some((base) => width(`"${family}", ${base}`) !== width(base));
+};
+
+/** Percent. */
+export const SIZE = { min: 80, max: 200, step: 5, default: 100 } as const;
+/** The window's minimum size in tauri.conf.json, which every page is laid out for. */
+const LAYOUT = { width: 760, height: 560 };
+
+export const clampSize = (value: number) =>
+	Number.isFinite(value) ? Math.min(SIZE.max, Math.max(SIZE.min, Math.round(value))) : SIZE.default;
+
+export const savedSize = () => clampSize(Number(localStorage.getItem(SIZE_KEY) ?? SIZE.default));
+
+/** The size that still leaves pages the room they need; a small window can't show a large one. */
+export const fittingSize = (wanted: number, width: number, height: number) =>
+	wanted <= 100 ? wanted : Math.max(100, Math.min(wanted, Math.floor(Math.min(width / LAYOUT.width, height / LAYOUT.height) * 100)));
+
+let applied: number = SIZE.default;
+const listeners = new Set<() => void>();
+/** For useSyncExternalStore: the size in use, which can be below the chosen one. */
+export const subscribeSize = (listener: () => void) => {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+};
+export const appliedSize = () => applied;
+
+const fitSize = async () => {
+	const appWindow = getCurrentWindow();
+	const [size, scale] = await Promise.all([appWindow.innerSize(), appWindow.scaleFactor()]);
+	// A minimized window reports no size.
+	if (!size.width || !size.height) return;
+	const next = fittingSize(savedSize(), size.width / scale, size.height / scale);
+	if (next === applied) return;
+	await getCurrentWebview().setZoom(next / 100);
+	applied = next;
+	for (const listener of listeners) listener();
+};
+
+export const setSize = (value: number) => {
+	localStorage.setItem(SIZE_KEY, String(clampSize(value)));
+	return fitSize();
+};
+
+/** Applies the saved choices at startup and keeps the size fitting the window. */
+export const startAppearance = () => {
+	applyFont(savedFont(), savedCustomFont());
+	const fit = () => void fitSize().catch((error) => console.error("Could not set the interface size", error));
+	fit();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	getCurrentWindow()
+		.onResized(() => {
+			clearTimeout(timer);
+			timer = setTimeout(fit, 120);
+		})
+		.catch((error) => console.error("Could not follow the window size", error));
+};
