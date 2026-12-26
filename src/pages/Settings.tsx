@@ -8,7 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/util/toast";
 import { useTranslation } from "react-i18next";
 import { FaGlobe, FaRocket, FaCode, FaChartBar, FaLanguage, FaKey, FaArrowUpRightFromSquare, FaCopy, FaCheck, FaEye, FaEyeSlash, FaBook, FaComments, FaGaugeHigh, FaListOl, FaUserSecret, FaTerminal, FaWindowMinimize } from "react-icons/fa6";
-import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuScrollText, LuSettings } from "react-icons/lu";
+import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuScaling, LuScrollText, LuSettings } from "react-icons/lu";
+import { FontSetting, SizeSetting } from "@/components/appearance-settings";
 import { DisplaySetting } from "@/components/display-setting";
 import { McpSettings } from "@/components/mcp-settings";
 import { RemoteSettings } from "@/components/remote-settings";
@@ -467,6 +468,10 @@ const applyClientInfo = (msg: any) => {
 						</div>
 					}
 				/>
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.groupAppearance")}>
+				<FontSetting />
+				<SettingRow icon={<LuScaling />} label={t("settings.size")} description={t("settings.sizeDesc")} right={<SizeSetting />} />
 				</SettingsGroup>
 				<SettingsGroup title={t("settings.groupWindow")}>
 				<SettingRow

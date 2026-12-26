@@ -63,6 +63,8 @@
 
 	--font-ui: "Archivo", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
 	--font-mono: "Chivo Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+	/* Replaced along with --font-ui by util/appearance.ts. */
+	--font-numbers: var(--font-mono);
 
 	--foreground: var(--text-primary);
 	--surface-foreground: var(--text-primary);
@@ -133,6 +135,7 @@
 
 * {
 	font-family: var(--font-ui);
+	font-synthesis-weight: var(--font-synthesis, auto);
 }
 
 html,
@@ -146,7 +149,8 @@ body {
 	overflow-x: hidden;
 	font-size: 12px;
 	line-height: 1.4;
-	font-feature-settings: "cv05", "ss01";
+	/* Archivo's letter shapes; the same tags mean swashes in other fonts. */
+	font-feature-settings: var(--font-features, "cv05", "ss01");
 	-webkit-font-smoothing: antialiased;
 }
 
@@ -229,7 +233,8 @@ h6 {
 }
 
 .tabular-nums {
-	font-family: var(--font-mono);
+	font-family: var(--font-numbers);
+	font-variant-numeric: tabular-nums;
 	font-size: 0.94em;
 	letter-spacing: -0.02em;
 }

@@ -12,8 +12,8 @@ import { reportIpcError } from "@/util/ipc";
  * A saved match's Match details tab in History: the same view as an opened
  * match on the Matches page — AI analysis, your stat line and accuracy, the
  * scoreboard with duels, and Rounds & kills — from the same `match_details`
- * request and cache. Only mounted while the tab is open, so nothing is
- * fetched until then.
+ * request and cache. The backend saves it right after the match, so this
+ * normally opens without a request, signed in or not.
  */
 export const SavedMatchScoreboard = ({ matchUuid, ownerPuuid }: { matchUuid: string; ownerPuuid?: string | null }) => {
 	const { t } = useTranslation();
@@ -31,11 +31,12 @@ export const SavedMatchScoreboard = ({ matchUuid, ownerPuuid }: { matchUuid: str
 	}, []);
 
 	useEffect(() => {
-		ensure(matchUuid);
-	}, [matchUuid, ensure]);
+		ensure(matchUuid, ownerPuuid ?? undefined);
+	}, [matchUuid, ownerPuuid, ensure]);
 
 	// Match analysis labels players You / Ally / Enemy from the signed-in
-	// account, so it is offered only when that account played this match.
+	// account (or, signed out, the one that saved it), so it is offered only when
+	// that account played this match.
 	const playedBySignedIn = match?.players.some((player) => player.isSelf) ?? false;
 
 	return (
@@ -70,7 +71,7 @@ export const SavedMatchScoreboard = ({ matchUuid, ownerPuuid }: { matchUuid: str
 				copyPuuid
 			/>
 			{errors[matchUuid] && (
-				<Button size="sm" variant="outline" className="ml-2 self-start" onClick={() => ensure(matchUuid)}>
+				<Button size="sm" variant="outline" className="ml-2 self-start" onClick={() => ensure(matchUuid, ownerPuuid ?? undefined)}>
 					<LuRotateCw aria-hidden="true" />
 					{t("chat.retryHistory")}
 				</Button>

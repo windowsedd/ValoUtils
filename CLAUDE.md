@@ -38,6 +38,16 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   `loading-bar`, `loading-spread` in `index.css`). Don't fade loading
   states in: WebView2 pauses animations in an unfocused window. Chat and Live Game keep
   their skeletons.
+- **Font and size** (Settings → General → Appearance): `src/util/appearance.ts`, started from
+  `main.tsx`, kept in localStorage (`valoutils.font`, `.font-custom`, `.size`). Fonts replace
+  `--font-ui` / `--font-numbers`; so give text no fixed `font-family`. Each cute font is a stack
+  with Chinese and Korean partners from Google Fonts, fetched when chosen or when the picker
+  shows; small ones get `size-adjust` on their own faces only (`scaleFaces`), and faked bold is
+  off. Custom takes any font installed in Windows; a font
+  file (`font-file.ts`, up to 40 MB) is copied to IndexedDB and shown through an `@font-face`
+  rule, which chat export needs. Size (80–200%) is the webview's own zoom
+  (`core:webview:allow-set-webview-zoom`), held back by `fittingSize` so pages never get less
+  than the 760×560 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it.
 - **SWR** — data fetching in the frontend
 - **tauri-plugin-updater** — auto-update via GitHub Releases (`latest.json`, minisign-signed)
 - **Aptabase** — anonymous analytics (hand-rolled HTTP ingest in `src-tauri/src/aptabase.rs`)
@@ -481,7 +491,14 @@ who spoke, Copy link, Remove) and `SavedMatchTabs`: Team chat · All chat ·
 Match details. The Match details tab (`SavedMatchScoreboard`: AI analysis when the signed-in account played it, then `MatchScoreboard` with your stat line, accuracy, duels and Rounds & kills, via
 `useMatchDetails`, the Matches page's `match_details` cache) fetches only when
 opened; its rows have a Copy PUUID button (`copyPuuid`; the Matches page leaves it
-off). Saved threads end with a read-only line instead of a disabled composer.
+off). `src-tauri/src/match_saver.rs` fills all of it in without anyone opening History: 10 s after
+a match ends (`note_phase`, beside `live-game:phase`), then retrying for about 40 minutes, it
+downloads that match once (`matches::save_chat_match`, shared with `chat_saved_match_details`)
+and saves the header details, scoreboard and rounds; older saved chats get one try per run,
+20 s apart and never during a match. `matches.db` keeps matches with saved chat (`kept`
+table, `match_db::keep_only`) past its 60-day and count limits, and `match_details` takes the
+saved account as a second argument, so Match details opens while signed out.
+Saved threads end with a read-only line instead of a disabled composer.
 The live Team/All sidebars no longer carry the picker.
 History lists every account with saved chat (`chat_saved_history_accounts`) in an
 account picker; the signed-in account stays live, others are read from the file
@@ -722,7 +739,8 @@ at `%APPDATA%\ValoUtils\matches.db` (WAL): `matches` (owner PUUID, match id,
 start time, `format`, reduced scoreboard JSON; newest 300 per account) and
 `timelines` (round timelines; newest 150), both kept only `KEEP_DAYS` (60) days:
 rows past it are deleted when the database opens each run (matches by start time,
-timelines by save time), and an older match opened from History is not saved.
+timelines by save time), and an older match opened from History is not saved. Matches whose
+chat is saved are exempt until the chat is removed.
 `matches.rs` reads memory first, then the
 database off the async runtime (`cached_match` / `cached_timeline`), and writes
 through in the background (`store_match` / `store_timeline`), so Matches, History ->

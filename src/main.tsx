@@ -40,6 +40,7 @@ import { DeepLinkWatcher } from "./components/deep-link-watcher";
 import { RelayBanner } from "./components/relay-banner";
 import "./index.css";
 import "./i18n/config";
+import { startAppearance } from "./util/appearance";
 
 import About from "./pages/About.tsx";
 import Logs from "@/pages/Logs.tsx";
@@ -174,6 +175,8 @@ const AppShell = () => {
 		</React.StrictMode>
 	);
 };
+
+startAppearance();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<AppShell />);
 

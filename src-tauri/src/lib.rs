@@ -7,6 +7,7 @@ mod aptabase;
 mod chat_certs;
 mod match_chat_history;
 mod match_db;
+mod match_saver;
 mod mcp;
 mod mcp_format;
 mod client_config;
@@ -239,6 +240,7 @@ pub fn run() {
             tauri::async_runtime::spawn(remote::start_if_enabled(app.handle().clone()));
             commands::chat::ensure_chat_forwarders(app.handle());
             friend_watch::start(app.handle().clone());
+            match_saver::start(app.handle().clone());
             if let Err(error) = tray::setup(app.handle()) {
                 log::warn!("Could not create the tray icon: {error}");
             }

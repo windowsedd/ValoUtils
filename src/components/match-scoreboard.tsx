@@ -122,8 +122,9 @@ export const useMatchDetails = () => {
 		}, [t]);
 
 	/** Fetch one match; already-loaded or in-flight ids are no-ops. A failed id is
-	 *  fetched again only when called again (a Retry), never on its own. */
-	const ensure = useCallback((matchId: string) => {
+	 *  fetched again only when called again (a Retry), never on its own. `savedOwner`
+	 *  also finds the copy saved for that account, so History works signed out. */
+	const ensure = useCallback((matchId: string, savedOwner?: string) => {
 			if (!matchId || loadedIds.current.has(matchId) || inFlightIds.current.has(matchId)) return;
 			inFlightIds.current.add(matchId);
 			setPending((prev) => new Set(prev).add(matchId));
@@ -134,7 +135,7 @@ export const useMatchDetails = () => {
 				delete next[matchId];
 				return next;
 			});
-			invoke<MatchDetailsResponse>("match_details", { args: [matchId] }).then(onMatchDetails).catch(error => onMatchDetails({ success: false, matchId, error: String(error) }));
+			invoke<MatchDetailsResponse>("match_details", { args: savedOwner ? [matchId, savedOwner] : [matchId] }).then(onMatchDetails).catch(error => onMatchDetails({ success: false, matchId, error: String(error) }));
 		}, [onMatchDetails]);
 
 	useEffect(() => {
