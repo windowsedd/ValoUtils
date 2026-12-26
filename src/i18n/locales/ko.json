@@ -459,6 +459,13 @@
     "xpAway": "{{xp}} XP 남음"
   },
   "career": {
+    "today": "오늘",
+    "todayRecord": "승 – 패",
+    "todaySince": "{{time}}부터",
+    "todayNone": "오늘은 아직 매치가 없습니다.",
+    "todayMatches_other": "{{count}}경기",
+    "todayLoading_other": "매치 {{count}}개 불러오는 중…",
+    "todayMissing_other": "매치 {{count}}개를 불러오지 못했습니다",
     "accountStatus": "계정 상태",
     "penalties": "제재",
     "penalty": "계정 제재",
@@ -628,6 +635,9 @@
     "lockOrderHint": "요원 선택 시작부터의 시간이며 2초마다 확인합니다. ⚡ = 첫 5초 안에 확정. 시각이 표시되면 선택 도중에 ValoUtils를 연 것입니다."
   },
   "chat": {
+    "autoTranslate": "자동 번역",
+    "autoTranslatePaused": "번역 일시 중지됨",
+    "autoTranslateHint": "다른 플레이어의 새 메시지를 자동으로 번역합니다",
     "channels": "채팅 채널",
     "exportSummary": "AI 요약 포함",
     "savedMatchHistory": "매치 기록",
@@ -817,6 +827,8 @@
     "exportFailed": "채팅을 내보내지 못했습니다"
   },
   "settings": {
+    "autoTranslate": "실시간 채팅 자동 번역",
+    "autoTranslateDesc": "채팅 페이지가 열려 있는 동안 다른 플레이어의 파티, 팀, 전체 채팅 메시지를 번역기로 보냅니다. 개인 메시지는 보내지 않습니다.",
     "pfxFailed": "인증서를 가져오지 못했습니다.",
     "pfxImported": "인증서를 가져왔습니다. {{date}}까지 유효합니다.",
     "sectionTranslation": "채팅 번역",

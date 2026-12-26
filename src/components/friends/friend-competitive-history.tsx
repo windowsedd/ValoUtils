@@ -1,6 +1,6 @@
 import { dateLocale } from "@/util/date-locale";
 import { formatDpr } from "@/components/match-dpr";
-import { MatchScoreboard, useMatchAssets, useMatchDetails } from "@/components/match-scoreboard";
+import { MatchScoreboard, useMatchAssets, type MatchDetailsLoader } from "@/components/match-scoreboard";
 import { openPlayerPage } from "@/util/deep-links";
 import { SectionCard, SectionRow } from "@/components/section-card";
 import type { FriendMatch } from "@/types/friend-profile";
@@ -21,14 +21,17 @@ const NEUTRAL = "var(--text-muted)";
 export const FriendMatchHistory = ({
 	puuid,
 	matches,
+	loader,
 	playerProfilesEnabled = true,
 }: {
 	puuid: string;
 	matches: FriendMatch[];
+	/** From `useMatchDetails`, so a page can read the same matches without asking twice. */
+	loader: MatchDetailsLoader;
 	playerProfilesEnabled?: boolean;
 }) => {
 	const { t } = useTranslation();
-	const { details, errors, pending, ensure, prefetch } = useMatchDetails();
+	const { details, errors, pending, ensure, prefetch } = loader;
 	const assets = useMatchAssets(Object.values(details));
 	const openMatchPlayerProfile = playerProfilesEnabled ? openPlayerPage : undefined;
 	const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -52,7 +55,9 @@ export const FriendMatchHistory = ({
 	};
 
 	return (
+		// Columns follow the card's own width: beside the rank panel it is far narrower than the window.
 		<SectionCard
+			className="@container"
 			title={t("friends.profileRecentMatches")}
 			right={
 				<select aria-label={t("friends.profileModeFilter")} value={queue} onChange={(event) => setQueue(event.target.value)} className="h-8 max-w-40 rounded-[6px] border border-(--border) bg-(--control) px-2 text-[12px] text-(--text-primary) outline-none focus-visible:border-(--accent) focus-visible:shadow-[0_0_0_2px_var(--accent-soft)]">
@@ -75,12 +80,13 @@ export const FriendMatchHistory = ({
 					<span className="w-16 shrink-0">{t("matches.map")}</span>
 					<span className="w-9 shrink-0">{t("matches.agent")}</span>
 					<span className="min-w-0 flex-1" />
-					<span className="hidden w-32 text-right sm:block">{t("friends.profileCurrentRank")}</span>
-					<span className="hidden w-24 text-right md:block">{t("matches.kda")}</span>
-					<span className="hidden w-12 text-right lg:block" title={t("matches.dpr")}>
+					<span className="hidden w-32 text-right @min-[40rem]:block">{t("friends.profileCurrentRank")}</span>
+					<span className="w-5 @max-[28rem]:hidden @min-[40rem]:hidden" aria-hidden="true" />
+					<span className="hidden w-24 text-right @min-[28rem]:block">{t("matches.kda")}</span>
+					<span className="hidden w-12 text-right @min-[48rem]:block" title={t("matches.dpr")}>
 						{t("matches.dpr")}
 					</span>
-					<span className="hidden w-8 text-right lg:block" title={t("matches.firstBloods")}>
+					<span className="hidden w-8 text-right @min-[48rem]:block" title={t("matches.firstBloods")}>
 						{t("matches.fb")}
 					</span>
 					<span className="w-16 text-right">RR</span>
@@ -122,31 +128,31 @@ export const FriendMatchHistory = ({
 							disabled={!matchId}
 							className="w-full text-left disabled:cursor-default"
 						>
-							<SectionRow>
+							<SectionRow className="items-center!">
 								<span className="w-1 self-stretch rounded-full" style={{ background: accent }} />
 								{thumbnail ? <img src={thumbnail} alt="" className="h-9 w-16 shrink-0 rounded object-cover" /> : <span className="h-9 w-16 shrink-0 rounded bg-(--control)" />}
 								{agent ? <img src={agent.icon} alt={localize(agent.name)} title={localize(agent.name)} className="h-9 w-9 shrink-0 rounded bg-(--control) object-contain" /> : <span className="h-9 w-9 shrink-0 rounded bg-(--control)" />}
 								<div className="min-w-0 flex-1">
 									<p className="truncate text-[12px] font-medium text-(--text-primary)">{map}</p>
-									<p className="flex items-center gap-2 text-[11px] text-(--text-muted)"><span className="tabular-nums">{date}</span><span>{queueLabel(match.queueId)}</span></p>
+									<p className="flex flex-wrap items-center gap-x-2 text-[11px] whitespace-nowrap text-(--text-muted)"><span className="tabular-nums">{date}</span><span>{queueLabel(match.queueId)}</span></p>
 								</div>
 								{competitive && (promoted || demoted) && (
-									<span className={`hidden items-center gap-1 text-xs font-semibold sm:flex ${promoted ? "text-(--signal-pos)" : "text-(--signal-neg)"}`}>
+									<span className={`flex items-center gap-1 text-xs font-semibold ${promoted ? "text-(--signal-pos)" : "text-(--signal-neg)"}`}>
 										{promoted ? <LuArrowUp /> : <LuArrowDown />}
-										{t(promoted ? "career.promoted" : "career.demoted")}
+										<span className="sr-only @min-[48rem]:not-sr-only">{t(promoted ? "career.promoted" : "career.demoted")}</span>
 									</span>
 								)}
-								<div className={`hidden w-32 items-center justify-end gap-2 sm:flex ${competitive ? "" : "invisible"}`}>
-									{tierIcon && <img src={tierIcon} alt="" className="h-5 w-5 object-contain" />}
-									<span className="truncate text-[12px] font-semibold" style={{ color: tierColor(tierAfter) }}>{tierName(tierAfter)}</span>
+								<div className={`hidden items-center justify-end gap-2 @min-[28rem]:flex @min-[40rem]:w-32 ${competitive ? "" : "invisible"}`}>
+									{tierIcon ? <img src={tierIcon} alt="" title={tierName(tierAfter)} className="h-5 w-5 object-contain" /> : <span className="w-5" />}
+									<span className="hidden truncate text-[12px] font-semibold @min-[40rem]:block" style={{ color: tierColor(tierAfter) }}>{tierName(tierAfter)}</span>
 								</div>
-								<span className="hidden w-24 text-right text-[11px] tabular-nums text-(--text-secondary) md:block">
+								<span className="hidden w-24 text-right text-[11px] tabular-nums text-(--text-secondary) @min-[28rem]:block">
 									{player ? `${player.kills} / ${player.deaths} / ${player.assists}` : "—"}
 								</span>
-								<span className="hidden w-12 text-right text-[11px] tabular-nums text-(--text-muted) lg:block">
+								<span className="hidden w-12 text-right text-[11px] tabular-nums text-(--text-muted) @min-[48rem]:block">
 									{player ? formatDpr(player) : "—"}
 								</span>
-								<span className="hidden w-8 text-right text-[11px] tabular-nums text-(--text-muted) lg:block">
+								<span className="hidden w-8 text-right text-[11px] tabular-nums text-(--text-muted) @min-[48rem]:block">
 									{player ? String(player.firstBloods ?? 0) : "—"}
 								</span>
 								<span className={`w-16 text-right text-[12px] font-semibold tabular-nums ${accent === POS ? "text-(--signal-pos)" : accent === NEG ? "text-(--signal-neg)" : "text-(--text-muted)"}`}>

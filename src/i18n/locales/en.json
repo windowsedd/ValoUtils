@@ -463,6 +463,16 @@
     "xpAway": "{{xp}} XP away"
   },
   "career": {
+    "today": "Today",
+    "todayRecord": "Wins – losses",
+    "todaySince": "since {{time}}",
+    "todayNone": "No matches yet today.",
+    "todayMatches_one": "{{count}} match",
+    "todayMatches_other": "{{count}} matches",
+    "todayLoading_one": "Loading {{count}} match…",
+    "todayLoading_other": "Loading {{count}} matches…",
+    "todayMissing_one": "{{count}} match couldn't be loaded",
+    "todayMissing_other": "{{count}} matches couldn't be loaded",
     "accountStatus": "Account status",
     "penalties": "Penalties",
     "penalty": "Account penalty",
@@ -635,6 +645,9 @@
     "lockOrderHint": "Times are since agent select began, checked every 2 s. ⚡ = locked in the first 5 s. A clock time means ValoUtils opened mid-select."
   },
   "chat": {
+    "autoTranslate": "Auto-translate",
+    "autoTranslatePaused": "Translation paused",
+    "autoTranslateHint": "Translate other players' new messages as they arrive",
     "channels": "Chat channels",
     "exportSummary": "Include the AI summary",
     "savedMatchHistory": "Match history",
@@ -829,6 +842,8 @@
     "exportFailed": "Couldn't export the chat"
   },
   "settings": {
+    "autoTranslate": "Auto-translate live chat",
+    "autoTranslateDesc": "Sends other players' party, team and all chat messages to your translator while Chat is open. Private messages are never sent.",
     "pfxFailed": "Could not import the certificate.",
     "pfxImported": "Certificate imported. Valid until {{date}}.",
     "groupAppearance": "Appearance",

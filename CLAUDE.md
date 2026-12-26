@@ -432,6 +432,17 @@ portrait, background and gradient from valorant-api.com, and XP against the
 The contract catalog is cached until a game patch, so when the account has XP on
 a contract the catalog doesn't know, the page reloads the catalog once.
 
+### Career today
+
+The Today card tops Career's main column (`career-today.ts`, `career-today-card.tsx`): wins –
+losses, win rate, net RR, K/D and one bar per match since 05:00, so a session past midnight
+stays one day. It uses the 25 matches `career_get` returns and the scoreboards the match list
+below loads anyway (one `useMatchDetails` loader passed to both), so it adds requests only past
+15 matches a day. Deathmatch counts for K/D but not as a win or loss. RR is the sum Riot has
+posted (`RankedRatingEarned`).
+Recent matches below it (`FriendMatchHistory`, also on player pages) picks its columns by the
+card's own width (`@container`): beside the rank panel it is far narrower than the window.
+
 ### Career account status
 
 Career shows Account status below Current Rank. `career_account_status` takes the
@@ -577,6 +588,17 @@ it at once and the view falls back to the newest match.
 Disabling saves keeps existing history. Clear match
 chat history deletes all accounts' saved chats on this device and disables saving
 so polling cannot restore its backlog. No cloud sync or new dependencies.
+
+### Auto-translate live chat
+
+`autoTranslateChat` (default false; Settings → Chat, and a button in the Party/Team/All thread
+header) makes `use-auto-translation.ts` send other players' new lines through
+`chat_translate_lines` and show them under the originals. It runs only while Chat shows a game
+room and the window isn't hidden; private messages are never sent by themselves. Lines that arrive within
+700 ms share a request, each different line is asked for once, and shorthand ("gg", "nt"), lines
+without letters and lines already written in Chinese, Japanese or Korean when that is the target
+are skipped (`autoTranslateLines`). A refusal (Google's 429) pauses it for 30 s, doubling up to
+10 min; the button then says Translation paused with the reason in its tooltip.
 
 ### AI providers
 

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuArrowLeft, LuRotateCw, LuUser } from "react-icons/lu";
 import { acceptedFriendProfile } from "./friend-profile-state";
+import { useMatchDetails } from "@/components/match-scoreboard";
 import { FriendMatchHistory } from "./friend-competitive-history";
 
 type Props = {
@@ -29,6 +30,7 @@ type Props = {
 
 export const FriendProfile = ({ friend, card, tiers, presenceLabel, cachedProfile, onProfileLoaded, onBack, embedded = false }: Props) => {
 	const { t } = useTranslation();
+	const matchLoader = useMatchDetails();
 	const [profile, setProfile] = useState<FriendProfileData | null>(cachedProfile ?? null);
 	const [loading, setLoading] = useState(!cachedProfile);
 	const [error, setError] = useState<string | null>(null);
@@ -189,7 +191,7 @@ const requestProfile = useCallback(() => {
 							assets={{ seasons, tiers }}
 						/>
 
-						<FriendMatchHistory puuid={friend.puuid} matches={profile.matches} />
+						<FriendMatchHistory puuid={friend.puuid} matches={profile.matches} loader={matchLoader} />
 					</>
 				)}
 			</div>

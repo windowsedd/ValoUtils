@@ -172,6 +172,7 @@ export const useMatchDetails = () => {
 
 	return { details, errors, pending, ensure, prefetch };
 };
+export type MatchDetailsLoader = ReturnType<typeof useMatchDetails>;
 
 const TEAM_COLORS: Record<string, string> = { Red: "#ff4655", Blue: "#22d3ee" };
 export const teamColor = (teamId: string) => TEAM_COLORS[teamId] ?? "#6b7280";

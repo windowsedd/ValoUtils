@@ -85,6 +85,7 @@ type AppConfig = AiSettings & {
 	translatorSourceLanguage: string;
 	translatorTargetLanguage: string;
 	deeplApiKey: string;
+	autoTranslateChat: boolean;
 	hiddenTabs: string[];
 	showLogsTab: boolean;
 	riotRequestPacing: RiotRequestPacing;
@@ -235,6 +236,7 @@ const Settings = () => {
 		translatorSourceLanguage: "auto",
 		translatorTargetLanguage: "en",
 		deeplApiKey: "",
+		autoTranslateChat: false,
 		hiddenTabs: [],
 		showLogsTab: false,
 		riotRequestPacing: "balanced",
@@ -635,6 +637,21 @@ const applyClientInfo = (msg: any) => {
 					}
 				/>
 
+				<SettingRow
+					icon={<FaComments />}
+					label={t("settings.autoTranslate")}
+					description={t("settings.autoTranslateDesc")}
+					right={
+						<Toggle
+							label={t("settings.autoTranslate")}
+							checked={appConfig.autoTranslateChat}
+							onChange={(enabled) => {
+								setConfig("autoTranslateChat", enabled);
+								invoke("analytics_track", { args: ["chat:auto-translate", JSON.stringify({ enabled })] }).catch(reportIpcError);
+							}}
+						/>
+					}
+				/>
 				<SettingRow
 					icon={<FaKey />}
 					label={t("settings.deeplApiKey")}

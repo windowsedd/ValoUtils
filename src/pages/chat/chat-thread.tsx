@@ -183,6 +183,12 @@ export const ChatThread = ({
 		}
 	}, [lastMessage?.id, lastMessage?.isSelf]);
 
+	// A translation makes the newest lines taller; stay at the bottom if you were there.
+	const translatedCount = Object.keys(translatedByMessageId).length;
+	useEffect(() => {
+		if (stickRef.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+	}, [translatedCount]);
+
 	useEffect(() => {
 		if (shouldResetThreadPosition(previousConversationRef.current, conversationId)) {
 			stickRef.current = true;
