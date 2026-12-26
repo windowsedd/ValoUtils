@@ -5,6 +5,9 @@
 //! first download. Matches, History → Match details and MCP then open them
 //! without another 800 KB match-details request after a restart.
 //!
+//! Matches with saved chat are listed in `kept` ([`keep_only`]) and stay as long
+//! as the chat does; everything else is pruned by age and count.
+//!
 //! It is only a cache: every row can be downloaded again. So any failure (a
 //! locked, unreadable or corrupt file) is logged and the app carries on with
 //! its in-memory caches, and [`repair`] may move a broken file aside and start
@@ -22,7 +25,7 @@ use std::time::Duration;
 
 const FILE_NAME: &str = "matches.db";
 /// The table layout; [`open`] creates or upgrades to it.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 /// The shape of the stored JSON (`reduce_match` / `reduce_timeline` output).
 /// Bump it when that output changes: older rows are then ignored and refetched.
 pub const FORMAT_VERSION: i64 = 1;
@@ -35,14 +38,17 @@ const KEEP_TIMELINES: i64 = 150;
 pub const KEEP_DAYS: i64 = 60;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// Deletes rows past [`KEEP_DAYS`]; the number removed.
+/// Leaves matches with saved chat out of any pruning.
+const NOT_KEPT: &str = "match_id NOT IN (SELECT match_id FROM kept)";
+
+/// Deletes rows past [`KEEP_DAYS`] that no saved chat needs; the number removed.
 fn prune_expired(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
     let cutoff = now - KEEP_DAYS * DAY_MS;
     let matches = conn.execute(
-        "DELETE FROM matches WHERE (start_millis > 0 AND start_millis < ?1) OR (start_millis <= 0 AND saved_at < ?1)",
+        &format!("DELETE FROM matches WHERE ((start_millis > 0 AND start_millis < ?1) OR (start_millis <= 0 AND saved_at < ?1)) AND {NOT_KEPT}"),
         params![cutoff],
     )?;
-    let timelines = conn.execute("DELETE FROM timelines WHERE saved_at < ?1", params![cutoff])?;
+    let timelines = conn.execute(&format!("DELETE FROM timelines WHERE saved_at < ?1 AND {NOT_KEPT}"), params![cutoff])?;
     Ok(matches + timelines)
 }
 
@@ -94,7 +100,8 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             format INTEGER NOT NULL,
             saved_at INTEGER NOT NULL,
             data TEXT NOT NULL
-        );",
+        );
+        CREATE TABLE IF NOT EXISTS kept (match_id TEXT PRIMARY KEY);",
     )?;
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(conn)
@@ -273,33 +280,72 @@ pub fn get_match(owner: &str, match_id: &str) -> Option<Value> {
     .flatten()
 }
 
+/// Makes `match_ids` the matches with saved chat, which pruning leaves alone.
+pub fn keep_only(match_ids: &[String]) {
+    with_db(|conn| set_kept(conn, match_ids));
+}
+
+fn set_kept(conn: &mut Connection, match_ids: &[String]) -> rusqlite::Result<()> {
+    let transaction = conn.transaction()?;
+    transaction.execute("DELETE FROM kept", [])?;
+    {
+        let mut insert = transaction.prepare("INSERT OR IGNORE INTO kept (match_id) VALUES (?1)")?;
+        for match_id in match_ids {
+            insert.execute(params![key(match_id)])?;
+        }
+    }
+    transaction.commit()
+}
+
+/// Whether both `owner`'s scoreboard and the rounds of `match_id` are saved.
+/// True when the database can't be used, so nothing is downloaded for nothing.
+pub fn has_match(owner: &str, match_id: &str) -> bool {
+    with_db(|conn| is_complete(conn, &key(owner), &key(match_id))).unwrap_or(true)
+}
+
+fn is_complete(conn: &Connection, owner: &str, match_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM matches WHERE owner = ?1 AND match_id = ?2 AND format = ?3)
+            AND EXISTS(SELECT 1 FROM timelines WHERE match_id = ?2 AND format = ?3)",
+        params![owner, match_id, FORMAT_VERSION],
+        |row| row.get(0),
+    )
+}
+
 /// Saves `owner`'s scoreboard for `match_id` and prunes that account's oldest.
 pub fn put_match(owner: &str, match_id: &str, scoreboard: &Value) {
     if owner.trim().is_empty() || match_id.trim().is_empty() {
         return;
     }
     let start = scoreboard.get("startMillis").and_then(Value::as_i64).unwrap_or(0);
-    // Already past the window (an old match opened from History): don't keep it.
-    if start > 0 && start < now_ms() - KEEP_DAYS * DAY_MS {
-        return;
-    }
     let Ok(data) = serde_json::to_string(scoreboard) else {
         return;
     };
-    let owner = key(owner);
-    with_db(|conn| {
-        conn.execute(
-            "INSERT OR REPLACE INTO matches (owner, match_id, start_millis, format, saved_at, data)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![owner, key(match_id), start, FORMAT_VERSION, now_ms(), data],
-        )?;
-        conn.execute(
-            "DELETE FROM matches WHERE owner = ?1 AND match_id NOT IN (
+    with_db(|conn| write_match(conn, &key(owner), &key(match_id), start, &data, now_ms()));
+}
+
+fn write_match(conn: &Connection, owner: &str, match_id: &str, start: i64, data: &str, now: i64) -> rusqlite::Result<()> {
+    // Already past the window (an old match someone opened): only a saved chat keeps it.
+    if start > 0 && start < now - KEEP_DAYS * DAY_MS {
+        let kept: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM kept WHERE match_id = ?1)", params![match_id], |row| row.get(0))?;
+        if !kept {
+            return Ok(());
+        }
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO matches (owner, match_id, start_millis, format, saved_at, data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![owner, match_id, start, FORMAT_VERSION, now, data],
+    )?;
+    conn.execute(
+        &format!(
+            "DELETE FROM matches WHERE owner = ?1 AND {NOT_KEPT} AND match_id NOT IN (
                 SELECT match_id FROM matches WHERE owner = ?1
-                ORDER BY start_millis DESC, saved_at DESC LIMIT ?2)",
-            params![owner, KEEP_MATCHES_PER_OWNER],
-        )
-    });
+                ORDER BY start_millis DESC, saved_at DESC LIMIT ?2)"
+        ),
+        params![owner, KEEP_MATCHES_PER_OWNER],
+    )?;
+    Ok(())
 }
 
 /// The saved round timeline for `match_id`, if one in the current format exists.
@@ -328,8 +374,10 @@ pub fn put_timeline(match_id: &str, timeline: &Value) {
             params![key(match_id), FORMAT_VERSION, now_ms(), data],
         )?;
         conn.execute(
-            "DELETE FROM timelines WHERE match_id NOT IN (
-                SELECT match_id FROM timelines ORDER BY saved_at DESC LIMIT ?1)",
+            &format!(
+                "DELETE FROM timelines WHERE {NOT_KEPT} AND match_id NOT IN (
+                    SELECT match_id FROM timelines ORDER BY saved_at DESC LIMIT ?1)"
+            ),
             params![KEEP_TIMELINES],
         )
     });
@@ -568,6 +616,43 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .expect("rows");
         assert_eq!(left, ["recent", "t-new"]);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn matches_with_saved_chat_outlive_the_window_until_the_chat_is_removed() {
+        let (path, mut conn) = temp_db("kept");
+        let now = 100 * DAY_MS;
+        conn.execute("INSERT INTO matches (owner, match_id, start_millis, format, saved_at, data) VALUES ('me', 'chat', 1, 1, 1, '{}')", [])
+            .expect("insert");
+        conn.execute("INSERT INTO timelines (match_id, format, saved_at, data) VALUES ('chat', 1, 1, '{}')", []).expect("timeline");
+        set_kept(&mut conn, &["CHAT".to_string(), "chat".to_string()]).expect("keep");
+        assert_eq!(prune_expired(&conn, now).expect("prune"), 0);
+        set_kept(&mut conn, &[]).expect("release");
+        assert_eq!(prune_expired(&conn, now).expect("prune"), 2);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn an_old_match_is_saved_only_while_its_chat_is_and_past_the_count_limit() {
+        let (path, mut conn) = temp_db("old-chat");
+        let now = 200 * DAY_MS;
+        let count = |conn: &Connection| -> i64 { conn.query_row("SELECT COUNT(*) FROM matches", [], |row| row.get(0)).expect("count") };
+        write_match(&conn, "me", "chat", DAY_MS, "{}", now).expect("write");
+        assert_eq!(count(&conn), 0);
+        set_kept(&mut conn, &["chat".to_string()]).expect("keep");
+        write_match(&conn, "me", "chat", DAY_MS, "{}", now).expect("write");
+        assert!(!is_complete(&conn, "me", "chat").expect("rounds missing"));
+        conn.execute("INSERT INTO timelines (match_id, format, saved_at, data) VALUES ('chat', ?1, 1, '{}')", params![FORMAT_VERSION])
+            .expect("timeline");
+        assert!(is_complete(&conn, "me", "chat").expect("complete"));
+        for index in 0..=KEEP_MATCHES_PER_OWNER {
+            write_match(&conn, "me", &format!("m{index}"), now - index, "{}", now).expect("write");
+        }
+        assert_eq!(count(&conn), KEEP_MATCHES_PER_OWNER + 1);
+        assert!(is_complete(&conn, "me", "chat").expect("still there"));
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

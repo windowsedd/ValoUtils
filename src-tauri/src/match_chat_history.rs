@@ -250,6 +250,16 @@ pub struct MatchDetails {
     speakers: Option<Vec<SavedSpeaker>>,
 }
 
+impl MatchDetails {
+    /// False for details saved before speakers, their side or their party were
+    /// kept, which need one more lookup.
+    fn is_complete(&self) -> bool {
+        self.speakers
+            .as_ref()
+            .is_some_and(|speakers| speakers.iter().all(|speaker| speaker.ally.is_some() && speaker.in_my_party.is_some()))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedSpeaker {
@@ -422,6 +432,19 @@ fn now_millis() -> u64 {
 }
 
 impl Archive {
+    fn match_states(&self, owner: &str) -> Vec<SavedMatchState> {
+        self.accounts
+            .get(owner)
+            .into_iter()
+            .flat_map(|matches| matches.values())
+            .map(|saved| SavedMatchState {
+                match_uuid: saved.match_uuid.clone(),
+                updated_at: saved.updated_at,
+                has_details: saved.details.as_ref().is_some_and(MatchDetails::is_complete),
+            })
+            .collect()
+    }
+
     fn capture(&mut self, owner: &str, messages: &[Value], roster: Option<&LiveRoster>) -> bool {
         if owner.is_empty() {
             return false;
@@ -537,11 +560,41 @@ fn write(path: &Path, archive: &Archive) -> Result<(), String> {
 }
 
 #[derive(Debug, PartialEq)]
-enum DetailsLookup {
+pub enum DetailsLookup {
     /// The account has no saved chat for this match.
     NotSaved,
     Saved(MatchDetails),
     Needed,
+}
+
+/// A saved chat's match, as `match_saver` weighs it.
+pub struct SavedMatchState {
+    pub match_uuid: String,
+    pub updated_at: u64,
+    pub has_details: bool,
+}
+
+/// `owner`'s saved chats whose match isn't fully saved yet. Also tells the match
+/// database which matches any account still has a chat for, so it keeps them.
+pub fn matches_to_complete(owner: &str) -> Result<Vec<SavedMatchState>, String> {
+    let (saved, all) = {
+        let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let archive = read(&history_path())?;
+        (archive.match_states(owner), archive.accounts.values().flat_map(|matches| matches.keys().cloned()).collect::<Vec<_>>())
+    };
+    crate::match_db::keep_only(&all);
+    Ok(saved.into_iter().filter(|saved| !saved.has_details || !crate::match_db::has_match(owner, &saved.match_uuid)).collect())
+}
+
+/// Whether `owner`'s saved chat for `uuid` already has its match details.
+pub fn saved_details(owner: &str, uuid: &str) -> Result<DetailsLookup, String> {
+    lookup_details(&history_path(), owner, uuid)
+}
+
+/// Saves what History shows from a downloaded match document.
+pub fn save_details(owner: &str, uuid: &str, document: &Value) -> Result<Option<MatchDetails>, String> {
+    let details = summarize(document, owner).ok_or("Riot has no finished match details yet.")?;
+    store_details(&history_path(), owner, uuid, &details)
 }
 
 fn lookup_details(path: &Path, owner: &str, uuid: &str) -> Result<DetailsLookup, String> {
@@ -555,17 +608,7 @@ fn lookup_details(path: &Path, owner: &str, uuid: &str) -> Result<DetailsLookup,
         {
             None => DetailsLookup::NotSaved,
             Some(saved) => match &saved.details {
-                // Speakers saved without a side or party need one more lookup to get them.
-                Some(details)
-                    if details
-                        .speakers
-                        .as_ref()
-                        .is_some_and(|speakers| {
-                            speakers.iter().all(|speaker| speaker.ally.is_some() && speaker.in_my_party.is_some())
-                        }) =>
-                {
-                    DetailsLookup::Saved(details.clone())
-                }
+                Some(details) if details.is_complete() => DetailsLookup::Saved(details.clone()),
                 _ => DetailsLookup::Needed,
             },
         },
@@ -652,12 +695,15 @@ pub fn capture(
 }
 
 /// Map, mode, agent and result for a saved match, from the JSON when it is
-/// already there, otherwise fetched once from match-details and saved.
+/// already there, otherwise fetched once from match-details and saved along with
+/// the scoreboard and rounds. `match_saver` usually did this right after the match.
 /// Only matches the signed-in account has saved can be looked up.
 #[tauri::command]
 pub async fn chat_saved_match_details(
     args: Vec<Value>,
     riot: tauri::State<'_, crate::riot::client::RiotState>,
+    cache: tauri::State<'_, crate::commands::matches::MatchCache>,
+    timelines: tauri::State<'_, crate::commands::matches::MatchTimelineCache>,
 ) -> Result<Value, ()> {
     let uuid = args
         .first()
@@ -669,22 +715,7 @@ pub async fn chat_saved_match_details(
             serde_json::json!({"success": false, "matchUuid": uuid, "error": "Invalid match id"}),
         );
     }
-    let path = crate::store::user_data_dir().join("match-chat-history.json");
-    let result = crate::riot::api::with_api(&riot, |api| {
-        let (uuid, path) = (uuid.clone(), path.clone());
-        async move {
-            match lookup_details(&path, &api.puuid, &uuid)? {
-                DetailsLookup::NotSaved => return Ok(None),
-                DetailsLookup::Saved(details) => return Ok(Some(details)),
-                DetailsLookup::Needed => {}
-            }
-            let document = api.get_match_details(&uuid).await?;
-            let details = summarize(&document, &api.puuid)
-                .ok_or_else(|| "Riot has no finished match details yet.".to_string())?;
-            store_details(&path, &api.puuid, &uuid, &details)
-        }
-    })
-    .await;
+    let result = crate::commands::matches::save_chat_match(&riot, &cache, &timelines, &uuid).await;
     Ok(match result {
         Ok(Some(details)) => {
             serde_json::json!({"success": true, "matchUuid": uuid, "details": details})
@@ -1216,6 +1247,21 @@ mod tests {
         assert!(!std::fs::read_to_string(&path).unwrap().contains("new"));
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_chat_waits_for_its_match_until_details_are_complete() {
+        let mut archive = Archive::default();
+        archive.capture("me", &[line("all", "a")], None);
+        let states = |archive: &Archive| archive.match_states("me").iter().map(|saved| saved.has_details).collect::<Vec<_>>();
+        assert_eq!(states(&archive), [false]);
+        let mut details = summarize(&document("Blue"), "me").unwrap();
+        archive.accounts.get_mut("me").unwrap().get_mut(MATCH).unwrap().details = Some(details.clone());
+        assert_eq!(states(&archive), [true]);
+        details.speakers = None;
+        archive.accounts.get_mut("me").unwrap().get_mut(MATCH).unwrap().details = Some(details);
+        assert_eq!(states(&archive), [false]);
+        assert!(archive.match_states("someone-else").is_empty());
     }
 
     #[test]

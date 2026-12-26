@@ -703,6 +703,55 @@ pub async fn match_summaries(
     Ok(json!({ "success": true, "count": delivered.len(), "delivered": delivered }))
 }
 
+/// One at a time, so History and the background saver never download a match twice.
+static SAVING_CHAT_MATCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Downloads a match with saved chat once and stores all of it: what the History
+/// card shows, the scoreboard and the rounds. `None` when its chat isn't saved.
+pub async fn save_chat_match(
+    riot: &RiotState,
+    cache: &MatchCache,
+    timelines: &MatchTimelineCache,
+    match_id: &str,
+) -> Result<Option<crate::match_chat_history::MatchDetails>, RiotError> {
+    let _saving = SAVING_CHAT_MATCH.lock().await;
+    let result = api::with_api(riot, |api| {
+        let match_id = match_id.to_string();
+        async move {
+            use crate::match_chat_history::{saved_details, DetailsLookup};
+            let known = match saved_details(&api.puuid, &match_id)? {
+                DetailsLookup::NotSaved => return Ok(None),
+                DetailsLookup::Saved(details) => Some(details),
+                DetailsLookup::Needed => None,
+            };
+            if known.is_some() && has_match(&api.puuid, &match_id).await {
+                return Ok(known.map(|details| (details, None)));
+            }
+            let document = api.get_match_details(&match_id).await?;
+            let Some(details) = crate::match_chat_history::save_details(&api.puuid, &match_id, &document)? else {
+                return Ok(None);
+            };
+            let players = document.get("players").and_then(Value::as_array).cloned().unwrap_or_default();
+            let names = resolve_missing_names(&api, &players).await;
+            let scoreboard = reduce_match(&document, &names, &api.puuid);
+            Ok(Some((details, Some((api.puuid.clone(), scoreboard, reduce_timeline(&document))))))
+        }
+    })
+    .await?;
+    Ok(result.map(|(details, downloaded)| {
+        if let Some((owner, scoreboard, timeline)) = downloaded {
+            store_timeline(timelines, match_id, timeline);
+            store_match(cache, &owner, match_id, &scoreboard);
+        }
+        details
+    }))
+}
+
+async fn has_match(owner: &str, match_id: &str) -> bool {
+    let (owner, id) = (owner.to_string(), match_id.to_string());
+    tauri::async_runtime::spawn_blocking(move || crate::match_db::has_match(&owner, &id)).await.unwrap_or(true)
+}
+
 #[tauri::command]
 pub async fn match_details(
     args: Vec<Value>,
@@ -725,8 +774,12 @@ pub async fn match_details(
         })
         .unwrap_or_default();
 
-    if let Some(hit) = cached_match(&cache, &own_puuid, &match_id).await {
-        return Ok(json!({ "success": true, "match": hit, "cached": true }));
+    // History names the account whose chat it shows, which may be signed out.
+    let saved_owner = arg(&args, 1).unwrap_or_default();
+    for owner in [&own_puuid, &saved_owner] {
+        if let Some(hit) = cached_match(&cache, owner, &match_id).await {
+            return Ok(json!({ "success": true, "match": hit, "cached": true }));
+        }
     }
 
     let result: Result<(Value, Value), RiotError> = async {

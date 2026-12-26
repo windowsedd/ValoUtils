@@ -1840,6 +1840,7 @@ async fn poll_once(
                 "ended"
             }
         };
+        crate::match_saver::note_phase(phase);
         let _ = app.emit("live-game:phase", phase);
     }
 
