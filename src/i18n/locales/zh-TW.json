@@ -164,6 +164,22 @@
 		"restartedGame": "已透過 XMPP 中繼重新啟動 Riot Client，正在重新啟動特戰英豪。",
 		"failed": "無法關閉 Riot Client。"
 	},
+	"titleBar": {
+		"minimize": "最小化",
+		"maximize": "最大化",
+		"restore": "還原",
+		"close": "關閉",
+		"chat": {
+			"connected": "聊天已連線",
+			"waiting": "等待 Riot 用戶端",
+			"off": "聊天中繼未執行"
+		},
+		"chatHint": {
+			"connected": "Riot 聊天正透過 ValoUtils 連線，聊天指令與上線狀態功能可正常使用。",
+			"waiting": "聊天中繼已就緒。請透過 ValoUtils 開啟 Riot 用戶端以連線。",
+			"off": "聊天中繼未執行。請到機器人頁面的「中繼」啟動。"
+		}
+	},
 	"riotStatus": {
 		"connecting": "連線中...",
 		"offline": "Riot 用戶端離線",

@@ -2,6 +2,7 @@ import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Route } from "@/types/router";
+import { TitleBar } from "@/components/title-bar";
 import RiotStatusBar from "@/components/riot-status-bar";
 import { NavbarRail } from "@/components/navbar-rail";
 import { RouteErrorBoundary } from "@/components/route-error-boundary";
@@ -121,8 +122,9 @@ const onConfigChanged = (event: Event) => {
 	);
 };
 
-const Router = () => {
-	const { routes, showLogsTab } = useContext(RouterContext);
+/** The title bar, `banner` (above every page), the rail and the page. */
+const Router = ({ banner }: { banner?: React.ReactNode }) => {
+	const { routes, showLogsTab, allRoutes } = useContext(RouterContext);
 	const { selectedId, body, goTo } = useRouter();
 	const { t } = useTranslation();
 	const { directRoutes, logsRoute, settingsRoute } = partitionNavbarRoutes(
@@ -171,8 +173,11 @@ const Router = () => {
 	);
 
 	return (
+		<div className="flex h-full min-h-0 w-full flex-col">
+		<TitleBar page={t(allRoutes.find((route) => route.id === selectedId)?.title ?? "")} />
+		{banner}
 		<div
-			className="flex h-full min-h-0 w-full overflow-hidden bg-(--chrome)"
+			className="flex min-h-0 w-full flex-1 overflow-hidden bg-(--chrome)"
 			data-router-layout="command-rail"
 		>
 			<NavbarRail
@@ -199,6 +204,7 @@ const Router = () => {
 					<PlayerPageOverlay key={selectedId} />
 				</div>
 			</main>
+		</div>
 		</div>
 	);
 };

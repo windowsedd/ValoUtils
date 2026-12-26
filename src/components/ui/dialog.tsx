@@ -38,6 +38,7 @@ function DialogContent({
 	children,
 	showCloseButton = true,
 	closeLabel = "Close",
+	onInteractOutside,
 	...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean; closeLabel?: string }) {
 	return (
@@ -45,6 +46,11 @@ function DialogContent({
 			<DialogOverlay />
 			<DialogPrimitive.Content
 				data-slot="dialog-content"
+				onInteractOutside={(event) => {
+					onInteractOutside?.(event);
+					// Moving or minimizing the window isn't a click outside.
+					if ((event.detail.originalEvent.target as Element | null)?.closest("[data-title-bar]")) event.preventDefault();
+				}}
 				className={cn(
 					"fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-170 max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[8px] border border-(--border) bg-(--surface) p-4 text-(--text-primary) shadow-(--overlay-shadow) outline-none duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.97]",
 					className,

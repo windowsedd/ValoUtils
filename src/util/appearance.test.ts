@@ -50,9 +50,9 @@ describe("size", () => {
 
 	test("a large size is held back until the window has room, never below 100%", () => {
 		expect(fittingSize(150, 1920, 1080)).toBe(150);
-		expect(fittingSize(150, 1000, 720)).toBe(128);
-		expect(fittingSize(150, 760, 560)).toBe(100);
-		expect(fittingSize(80, 760, 560)).toBe(80);
+		expect(fittingSize(150, 1000, 756)).toBe(126);
+		expect(fittingSize(150, 760, 596)).toBe(100);
+		expect(fittingSize(80, 760, 596)).toBe(80);
 	});
 
 	test("the window minimum it relies on matches the app, and the app may set the zoom", () => {

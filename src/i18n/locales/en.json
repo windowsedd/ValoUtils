@@ -164,6 +164,22 @@
     "restartedGame": "Riot Client restarted through the XMPP relay. VALORANT is launching again.",
     "failed": "Could not close the Riot Client."
   },
+  "titleBar": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close",
+    "chat": {
+      "connected": "Chat connected",
+      "waiting": "Waiting for Riot Client",
+      "off": "Chat relay off"
+    },
+    "chatHint": {
+      "connected": "Riot chat runs through ValoUtils, so chat commands and presence work.",
+      "waiting": "The chat relay is ready. Open the Riot Client through ValoUtils to connect it.",
+      "off": "The chat relay isn't running. Start it on the Bot page, under Relay."
+    }
+  },
   "riotStatus": {
     "connecting": "Connecting...",
     "offline": "Riot Client offline",

@@ -129,6 +129,9 @@
 	--ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
 	--ease-move: cubic-bezier(0.77, 0, 0.175, 1);
 	--duration-press: 150ms;
+
+	/* Height of components/title-bar.tsx, for layers that must start below it. */
+	--title-bar: 36px;
 	--duration-tab: 200ms;
 	--duration-page: 220ms;
 }

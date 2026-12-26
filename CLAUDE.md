@@ -47,7 +47,13 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   file (`font-file.ts`, up to 40 MB) is copied to IndexedDB and shown through an `@font-face`
   rule, which chat export needs. Size (80–200%) is the webview's own zoom
   (`core:webview:allow-set-webview-zoom`), held back by `fittingSize` so pages never get less
-  than the 760×560 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it.
+  than the 760×596 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it.
+- **Title bar**: `decorations` is false, so `src/components/title-bar.tsx` (rendered by `Router`)
+  draws it: logo, page name, chat status (`chatLink`, same reading as the tray) and the window
+  buttons. `data-tauri-drag-region="deep"` gives dragging and double-click to maximize; Close
+  goes through `CloseRequested`, so close to tray still applies. It is 36px (`--title-bar`),
+  included in the window's 760×596 minimum, and sits above dialogs; full-window layers start
+  below it (`top-(--title-bar)`).
 - **SWR** — data fetching in the frontend
 - **tauri-plugin-updater** — auto-update via GitHub Releases (`latest.json`, minisign-signed)
 - **Aptabase** — anonymous analytics (hand-rolled HTTP ingest in `src-tauri/src/aptabase.rs`)

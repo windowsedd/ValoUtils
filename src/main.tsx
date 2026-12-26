@@ -162,8 +162,7 @@ const AppShell = () => {
 						<LiveGameProvider>
 							<RiotClientWatcher>
 								<div className="flex flex-col h-screen bg-(--background) overflow-hidden">
-									<RelayBanner />
-									<Router />
+									<Router banner={<RelayBanner />} />
 								</div>
 							</RiotClientWatcher>
 						</LiveGameProvider>

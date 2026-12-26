@@ -142,7 +142,7 @@ export const isFontInstalled = (name: string): boolean => {
 /** Percent. */
 export const SIZE = { min: 80, max: 200, step: 5, default: 100 } as const;
 /** The window's minimum size in tauri.conf.json, which every page is laid out for. */
-const LAYOUT = { width: 760, height: 560 };
+const LAYOUT = { width: 760, height: 596 };
 
 export const clampSize = (value: number) =>
 	Number.isFinite(value) ? Math.min(SIZE.max, Math.max(SIZE.min, Math.round(value))) : SIZE.default;

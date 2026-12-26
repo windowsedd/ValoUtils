@@ -164,6 +164,22 @@
     "restartedGame": "XMPP 릴레이를 거쳐 Riot Client를 다시 시작했습니다. 발로란트를 다시 실행하는 중입니다.",
     "failed": "Riot Client를 종료하지 못했습니다."
   },
+  "titleBar": {
+    "minimize": "최소화",
+    "maximize": "최대화",
+    "restore": "이전 크기로",
+    "close": "닫기",
+    "chat": {
+      "connected": "채팅 연결됨",
+      "waiting": "Riot 클라이언트 대기 중",
+      "off": "채팅 릴레이 꺼짐"
+    },
+    "chatHint": {
+      "connected": "Riot 채팅이 ValoUtils를 통해 연결되어 채팅 명령어와 상태 기능을 사용할 수 있습니다.",
+      "waiting": "채팅 릴레이가 준비되었습니다. ValoUtils로 Riot 클라이언트를 열어 연결하세요.",
+      "off": "채팅 릴레이가 실행 중이 아닙니다. 봇 페이지의 릴레이에서 시작하세요."
+    }
+  },
   "riotStatus": {
     "connecting": "연결 중...",
     "offline": "라이엇 클라이언트 오프라인",
