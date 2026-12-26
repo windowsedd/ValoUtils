@@ -459,6 +459,13 @@
 		"xpAway": "還差 {{xp}} XP"
 	},
 	"career": {
+		"today": "今天",
+		"todayRecord": "勝 – 負",
+		"todaySince": "{{time}} 起",
+		"todayNone": "今天還沒有對戰。",
+		"todayMatches_other": "{{count}} 場",
+		"todayLoading_other": "正在載入 {{count}} 場對戰…",
+		"todayMissing_other": "有 {{count}} 場對戰無法載入",
 		"accountStatus": "帳號狀態",
 		"penalties": "懲罰",
 		"penalty": "帳號懲罰",
@@ -628,6 +635,9 @@
 		"lockOrderHint": "時間自選角開始起算，每 2 秒檢查一次。⚡ = 前 5 秒內鎖定。顯示時鐘時間表示 ValoUtils 是在選角途中開啟的。"
 	},
 	"chat": {
+		"autoTranslate": "自動翻譯",
+		"autoTranslatePaused": "翻譯已暫停",
+		"autoTranslateHint": "自動翻譯其他玩家的新訊息",
 		"channels": "聊天頻道",
 		"exportSummary": "包含 AI 摘要",
 		"savedMatchHistory": "對戰紀錄",
@@ -817,6 +827,8 @@
 		"exportFailed": "無法匯出聊天"
 	},
 	"settings": {
+		"autoTranslate": "自動翻譯即時聊天",
+		"autoTranslateDesc": "開啟聊天頁時，將其他玩家在隊伍、團隊與全體頻道的訊息傳送給翻譯服務。私人訊息絕不會傳送。",
 		"pfxFailed": "無法匯入憑證。",
 		"pfxImported": "已匯入憑證，有效期至 {{date}}。",
 		"sectionTranslation": "聊天翻譯",

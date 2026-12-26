@@ -168,6 +168,7 @@ pub fn config_get_all(store: State<ConfigStore>) -> Value {
         "translatorProvider": get_or("translatorProvider", json!("google")),
         "translatorSourceLanguage": get_or("translatorSourceLanguage", json!("auto")),
         "translatorTargetLanguage": get_or("translatorTargetLanguage", json!("en")),
+        "autoTranslateChat": get_or("autoTranslateChat", json!(false)),
         "aiProvider": get_or("aiProvider", json!("none")),
         "aiProviders": get_or("aiProviders", json!({})),
         "deeplApiKey": get_or("deeplApiKey", json!("")),
@@ -190,7 +191,7 @@ pub fn config_set(args: Vec<Value>, store: State<ConfigStore>) -> Value {
         return json!({ "success": false });
     };
     let value = args.get(1).cloned().unwrap_or(Value::Null);
-    if key == "saveMatchChatHistory" || key == "showPregameEnemies" || key == "betaUpdates" {
+    if key == "saveMatchChatHistory" || key == "showPregameEnemies" || key == "betaUpdates" || key == "autoTranslateChat" {
         if !value.is_boolean() {
             return json!({"success": false, "error": "Expected a boolean."});
         }

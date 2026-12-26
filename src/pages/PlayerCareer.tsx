@@ -15,6 +15,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { LuRotateCw, LuTrophy } from "react-icons/lu";
+import { useMatchDetails } from "@/components/match-scoreboard";
+import { TodayCard } from "./career-today-card";
 import { normalizeCareerMatches } from "./player-career-history";
 
 type CareerData = {
@@ -167,6 +169,7 @@ const PlayerCareer = () => {
 		() => normalizeCareerMatches(data?.matchHistory, data?.competitiveUpdates),
 		[data?.matchHistory, data?.competitiveUpdates],
 	);
+	const loader = useMatchDetails();
 	const seasonStarts = useMemo(
 		() => new Map([...seasons].map(([id, season]) => [id, season.startMillis])),
 		[seasons],
@@ -287,6 +290,7 @@ const PlayerCareer = () => {
 						</>
 					}
 				>
+					<TodayCard puuid={data.puuid} matches={matches} loader={loader} />
 					<ActRankPanel
 						defaultExpanded
 						competitiveSeasons={data.competitiveSeasons}
@@ -295,7 +299,7 @@ const PlayerCareer = () => {
 						onSeasonChange={setSelectedSeasonId}
 					/>
 
-					<FriendMatchHistory puuid={data.puuid} matches={matches} />
+					<FriendMatchHistory puuid={data.puuid} matches={matches} loader={loader} />
 				</PageSplit>
 			)}
 		</div>

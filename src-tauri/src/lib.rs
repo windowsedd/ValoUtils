@@ -114,6 +114,7 @@ pub fn run() {
             config_defaults.insert("autoUpdate".into(), json!(true));
             config_defaults.insert("saveMatchChatHistory".into(), json!(false));
             config_defaults.insert("showPregameEnemies".into(), json!(true));
+            config_defaults.insert("autoTranslateChat".into(), json!(false));
             config_defaults.insert("mcpEnabled".into(), json!(false));
             config_defaults.insert("remoteEnabled".into(), json!(false));
             config_defaults.insert("riotLaunchArgs".into(), json!(""));

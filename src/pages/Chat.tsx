@@ -6,7 +6,7 @@ import { reportIpcError } from "@/util/ipc";
 import { useLiveGameSession } from "@/components/live-game/live-game-session";
 import { getMaps, localize, type MapAsset } from "@/util/valorant-assets";
 import { useAgentAssets } from "@/util/use-agent-assets";
-import { LuMessageSquare } from "react-icons/lu";
+import { LuLanguages, LuMessageSquare } from "react-icons/lu";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatComposer } from "./chat/chat-composer";
@@ -38,6 +38,7 @@ import { buildChatTranscript } from "./chat/chat-summary";
 import { exportFileName, type ExportPlayer } from "./chat/chat-export";
 import { ChatSummaryCard, SavedChatTools, useChatSummary } from "./chat/saved-chat-tools";
 import { useChatTranslation } from "./chat/use-chat-translation";
+import { useAutoTranslation } from "./chat/use-auto-translation";
 import { ChatHistoryPanel } from "./chat/chat-history-panel";
 import { SavedMatchScoreboard } from "./chat/saved-match-scoreboard";
 import { useSavedHistoryAccounts } from "./chat/use-saved-history-accounts";
@@ -219,6 +220,8 @@ const Chat = () => {
 		all: t("chat.matchAll"),
 	};
 	const isFriends = channel === "friends" && !historyOpen;
+	// Game rooms only: private messages to friends are never sent off by themselves.
+	const autoTranslation = useAutoTranslation(!isFriends && !historyOpen, controller.visibleMessages);
 	// The room whose labels the thread uses: the saved room while History is open.
 	const viewChannel = historyOpen ? historyRoom : channel;
 	const botName = "ValoUtils Bot";
@@ -415,6 +418,19 @@ const Chat = () => {
 					{t("chat.profile")}
 				</Button>
 			</>
+		) : !isFriends ? (
+			<Button
+				size="sm"
+				variant="secondary"
+				data-auto-translate=""
+				aria-pressed={autoTranslation.enabled}
+				title={autoTranslation.problem === null ? t("chat.autoTranslateHint") : autoTranslation.problem || t("chat.translateChatFailed")}
+				className={autoTranslation.enabled ? "border-(--accent-border) bg-(--accent-soft) text-(--accent-selected)" : undefined}
+				onClick={() => autoTranslation.setEnabled(!autoTranslation.enabled)}
+			>
+				<LuLanguages />
+				{autoTranslation.problem === null ? t("chat.autoTranslate") : t("chat.autoTranslatePaused")}
+			</Button>
 		) : undefined;
 	const threadLabels = {
 		openFriends: t("chat.openFriends"),
@@ -745,7 +761,7 @@ const Chat = () => {
 							systemLines={showBot ? [] : controller.systemLines}
 							historyLoading={showBot ? false : controller.historyLoading}
 							historyError={showBot ? null : controller.historyError}
-							translatedByMessageId={controller.translatedByMessageId}
+							translatedByMessageId={showBot || isFriends ? controller.translatedByMessageId : { ...autoTranslation.translations, ...controller.translatedByMessageId }}
 							translationErrorByMessageId={controller.translationErrorByMessageId}
 							translatingMessageId={controller.translatingMessageId}
 							labels={threadLabels}

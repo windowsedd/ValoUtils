@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { betaVersion, readVersions, updateVersionFiles } from "./release-version";
+
+// Several git commands per test; the build machine can take over 5 s for them.
+setDefaultTimeout(30_000);
 
 const roots: string[] = [];
 const script = resolve(import.meta.dir, "release-version.ts");
