@@ -1,7 +1,7 @@
 import type { MatchDetails } from "@/types/matches";
 import type { MatchAssets } from "./match-scoreboard";
 import { mapName } from "@/util/valorant-maps";
-import { queueLabel } from "@/util/valorant-queues";
+import { englishQueueLabel } from "@/util/valorant-queues";
 import { localize } from "@/util/valorant-assets";
 import { tierName } from "@/util/valorant-ranks";
 
@@ -12,7 +12,7 @@ export function buildMatchAnalysisContext(details: MatchDetails, assets: MatchAs
   let enemies = 0;
   return JSON.stringify({
     map: mapName(details.mapId, assets.maps),
-    queue: queueLabel(details.queueId),
+    queue: englishQueueLabel(details.queueId),
     result: ownTeam ? (ownTeam.won ? "Win" : "Loss") : "Unknown",
     rounds: details.rounds,
     score: details.teams.map((team) => ({

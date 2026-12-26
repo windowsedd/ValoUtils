@@ -156,6 +156,8 @@ export const FontSetting = () => {
 const PercentSlider = ({ label, range, saved, onCommit }: { label: string; range: SizeRange; saved: number; onCommit: (value: number) => void }) => {
 	const { t } = useTranslation();
 	const [value, setValue] = useState(saved);
+	// Ctrl and + / − can change it meanwhile.
+	useEffect(() => setValue(saved), [saved]);
 	const commit = (next: number) => {
 		setValue(next);
 		if (next !== saved) onCommit(next);
@@ -208,7 +210,7 @@ export const TextSizeSetting = () => {
 /** The whole interface, as far as the window has room. */
 export const SizeSetting = () => {
 	const { t } = useTranslation();
-	const [saved, setSaved] = useState(savedSize);
+	const saved = useSyncExternalStore(subscribeSize, savedSize, savedSize);
 	const applied = useSyncExternalStore(subscribeSize, appliedSize, appliedSize);
 	return (
 		<div className="flex flex-col items-end gap-1">
@@ -217,7 +219,6 @@ export const SizeSetting = () => {
 				range={SIZE}
 				saved={saved}
 				onCommit={(size) => {
-					setSaved(size);
 					setSize(size).catch(reportIpcError);
 					void trackSize("interface", size);
 				}}

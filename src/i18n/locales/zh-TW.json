@@ -81,6 +81,7 @@
 		"nextStageIn_one": "距下一階段還有 {{count}} 級"
 	},
 	"nav": {
+		"primary": "主要導覽",
 		"bloomline": "Bloomline",
 		"profiles": "設定檔",
 		"career": "戰績",
@@ -104,6 +105,8 @@
 		"unavailable": "無法取得牌位護盾狀態"
 	},
 	"common": {
+		"pageCrashed": "此頁面發生錯誤。",
+		"retry": "重試",
 		"configServerDown": "用戶端設定伺服器已停止。",
 		"configWake": "啟動設定伺服器",
 		"configWaking": "正在啟動伺服器…",
@@ -180,7 +183,17 @@
 			"off": "聊天中繼未執行。請到機器人頁面的「中繼」啟動。"
 		}
 	},
+	"settingsDiff": {
+		"count_other": "{{count}} 項差異",
+		"identical": "兩個設定檔完全相同",
+		"toggles": "遊戲設定／開關",
+		"sliders": "滑桿",
+		"counters": "數值",
+		"text": "文字",
+		"keybinds": "按鍵綁定"
+	},
 	"riotStatus": {
+		"settingsOf": "設定 - {{name}}",
 		"connecting": "連線中...",
 		"offline": "Riot 用戶端離線",
 		"presenceControl": "Riot 在線狀態",
@@ -615,6 +628,8 @@
 		"lockOrderHint": "時間自選角開始起算，每 2 秒檢查一次。⚡ = 前 5 秒內鎖定。顯示時鐘時間表示 ValoUtils 是在選角途中開啟的。"
 	},
 	"chat": {
+		"channels": "聊天頻道",
+		"exportSummary": "包含 AI 摘要",
 		"savedMatchHistory": "對戰紀錄",
 		"currentChat": "目前聊天",
 		"currentChatHint": "即時隊伍與全體聊天",
@@ -802,6 +817,15 @@
 		"exportFailed": "無法匯出聊天"
 	},
 	"settings": {
+		"pfxFailed": "無法匯入憑證。",
+		"pfxImported": "已匯入憑證，有效期至 {{date}}。",
+		"sectionTranslation": "聊天翻譯",
+		"translatorProvider": "翻譯服務",
+		"translatorProviderDesc": "Google 不需要金鑰；DeepL 需使用你自己的 API 金鑰",
+		"translationTarget": "目標語言",
+		"translationTargetDesc": "聊天訊息翻譯成的語言代碼，例如 en、ko、ja 或 zh",
+		"deeplApiKey": "DeepL API 金鑰",
+		"deeplApiKeyDesc": "只有選擇 DeepL 翻譯時才需要",
 		"groupAppearance": "外觀",
 		"font": "字型",
 		"fontDesc": "套用到整個應用程式，支援英文、中文與韓文。",

@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { LoadingMark } from "@/components/loading";
 import CustomButton from "@/components/button";
 import { AiModelPicker } from "@/components/ai-model-picker";
@@ -398,8 +399,8 @@ const applyClientInfo = (msg: any) => {
         setCertImporting(true);
         try {
             const data = await invoke<{ success: boolean; cancelled?: boolean; error?: string; expiresAt?: number }>("presence_cert_import", { args: [appConfig.presenceCert] });
-            if (!data.success && !data.cancelled) throw new Error(data.error || "Could not import the certificate.");
-            if (data.success && data.expiresAt) toast.info(`Certificate imported. Valid until ${new Date(data.expiresAt * 1000).toLocaleDateString()}.`);
+            if (!data.success && !data.cancelled) throw new Error(data.error || t("settings.pfxFailed"));
+            if (data.success && data.expiresAt) toast.info(t("settings.pfxImported", { date: new Date(data.expiresAt * 1000).toLocaleDateString(dateLocale(), { dateStyle: "medium" }) }));
         } finally { setCertImporting(false); }
     };
 

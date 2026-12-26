@@ -6,6 +6,7 @@
 //! drops the flags, which looks like the feature doing nothing.
 
 use crate::riot::client::RiotState;
+use crate::riot::error::RiotError;
 use crate::store::ConfigStore;
 use crate::{client_config, presence_proxy};
 use serde::Serialize;
@@ -243,6 +244,7 @@ fn watch_game_start(app: AppHandle, product: String, patchline: String) {
             let path = format!("/product-launcher/v1/products/{product}/patchlines/{patchline}");
             match crate::riot::client::send_internal_request(&riot, &path, reqwest::Method::POST, None).await {
                 Ok(_) => log::info!("launch: pressed Play for {product} ({patchline}), attempt {}", presses.len() + 1),
+                Err(RiotError::Timeout) => log::info!("launch: pressed Play for {product} ({patchline}); the Riot Client hasn't answered yet"),
                 Err(error) => log::warn!("launch: Riot Client did not start {product} ({patchline}): {error}"),
             }
             presses.push(Instant::now());
@@ -269,10 +271,16 @@ async fn launch_in_running_client(
     let signed_in = crate::riot::client::get_tokens(&riot, true).await.is_ok();
     if signed_in {
         let path = format!("/product-launcher/v1/products/{product}/patchlines/{patchline}");
-        crate::riot::client::send_internal_request(&riot, &path, reqwest::Method::POST, None)
-            .await
-            .map_err(|error| format!("The Riot Client did not start {product}: {error}"))?;
-        log::info!("launch: asked the open Riot Client to start {product} ({patchline})");
+        match crate::riot::client::send_internal_request(&riot, &path, reqwest::Method::POST, None).await {
+            Ok(_) => log::info!("launch: asked the open Riot Client to start {product} ({patchline})"),
+            // It often answers only once the game is up, later than we wait. Not a
+            // failure: watch for the game, and press Play again if it never comes.
+            Err(RiotError::Timeout) => {
+                log::info!("launch: the open Riot Client hasn't answered yet; watching for {product}");
+                watch_game_start(app.clone(), product.clone(), patchline.clone());
+            }
+            Err(error) => return Err(format!("The Riot Client did not start {product}: {error}")),
+        }
     } else {
         log::info!("launch: Riot Client is open but signed out; starting {product} after sign-in");
         watch_game_start(app.clone(), product.clone(), patchline.clone());

@@ -1,3 +1,4 @@
+import i18n from "i18next";
 import type { ChatChannel } from "@/types/chat";
 import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
@@ -65,7 +66,7 @@ export const ChatChannelRail = ({
 	return (
 		<LayoutGroup id={groupId}>
 			<nav
-				aria-label="Chat channels"
+				aria-label={i18n.t("chat.channels")}
 				className="mx-2.5 mt-3 mb-2 flex shrink-0 items-center gap-0.5 rounded-[9px] border border-(--border) bg-(--control) p-0.5"
 			>
 				{visibleChatChannels.map((id, index) => {

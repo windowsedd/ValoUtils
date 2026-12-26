@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import type { ChatFriend, ChatMessage, ChatRound, SavedChatMatch } from "@/types/chat";
 import { LoginRequiredPanel } from "@/components/login-required-panel";
 import { invoke } from "@tauri-apps/api/core";
@@ -261,7 +262,7 @@ const Chat = () => {
 		const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
 		if (date.toDateString() === today.toDateString()) return t("chat.today");
 		if (date.toDateString() === yesterday.toDateString()) return t("chat.yesterday");
-		return date.toLocaleDateString(undefined, { month: "short", day: "numeric", weekday: "short" });
+		return date.toLocaleDateString(dateLocale(), { month: "short", day: "numeric", weekday: "short" });
 	};
 	const pickCommand = (command: ComposerCommandHint) => {
 		controller.setDraft(command.insert);
@@ -280,7 +281,7 @@ const Chat = () => {
 			savedMatch.details?.startMillis ||
 			savedMatch.messages.reduce((latest, line) => Math.max(latest, Date.parse(line.timestamp ?? "") || 0), 0) ||
 			savedMatch.updatedAt;
-		return new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+		return new Date(at).toLocaleString(dateLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 	})();
 	/** Who wrote saved lines, named from the saved speakers and the history's name list. */
 	const savedSpeakers = useMemo(

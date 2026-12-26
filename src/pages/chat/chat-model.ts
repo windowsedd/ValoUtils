@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import type {
   ChatChannel,
   ChatConversation,
@@ -357,7 +358,7 @@ export const formatClock = (value: string | number | null | undefined) => {
   const numeric = Number(value);
   const date = new Date(Number.isFinite(numeric) ? numeric : String(value));
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], {
+  return date.toLocaleTimeString(dateLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

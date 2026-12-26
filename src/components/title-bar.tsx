@@ -12,23 +12,27 @@ const DOT: Record<ChatLink, string> = {
 	off: "bg-(--text-muted)",
 };
 
-/** Whether Riot chat runs through ValoUtils, and how you appear when that isn't Online. */
-const ChatStatus = () => {
+/** Whether Riot chat runs through ValoUtils, and how you appear when that isn't Online. Opens Bot → Relay. */
+const ChatStatus = ({ onOpen }: { onOpen?: () => void }) => {
 	const { t } = useTranslation();
 	const { presence } = useRelayPresence();
 	if (!presence) return null;
 	const link = chatLink(presence);
 	const mode = link === "connected" && presence.mode !== "online" ? ` · ${t(`riotStatus.presence.${presence.mode}`)}` : "";
 	return (
-		<span
+		<button
+			type="button"
+			tabIndex={-1}
 			data-chat-link={link}
 			title={t(`titleBar.chatHint.${link}`)}
-			className="flex min-w-0 shrink-0 items-center gap-1.5 px-2 text-[11px] text-(--text-secondary)"
+			disabled={!onOpen}
+			onClick={onOpen}
+			className="mr-1 flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[11px] text-(--text-secondary) outline-none transition-colors duration-100 enabled:hover:bg-(--surface-hover) enabled:hover:text-(--text-primary)"
 		>
 			<span aria-hidden="true" className={`size-1.75 shrink-0 rounded-full ${DOT[link]}`} />
 			{t(`titleBar.chat.${link}`)}
 			{mode}
-		</span>
+		</button>
 	);
 };
 
@@ -56,7 +60,7 @@ const WindowButton = ({ label, onClick, close = false, children }: { label: stri
  * Close asks the window to close, which hides it to the tray (tray.rs). It stays
  * above dialogs, so the window can always be moved and closed.
  */
-export const TitleBar = ({ page }: { page: string }) => {
+export const TitleBar = ({ page, onOpenRelay }: { page: string; onOpenRelay?: () => void }) => {
 	const { t } = useTranslation();
 	const [maximized, setMaximized] = useState(false);
 	const [focused, setFocused] = useState(true);
@@ -102,7 +106,7 @@ export const TitleBar = ({ page }: { page: string }) => {
 				{version && <span data-app-version="" className="shrink-0 text-[11px] text-(--text-muted)">v{version}</span>}
 				<span className="min-w-0 truncate border-l border-(--border) pl-2 text-(--text-secondary)">{page}</span>
 			</div>
-			<ChatStatus />
+			<ChatStatus onOpen={onOpenRelay} />
 			<div className="flex h-full shrink-0">
 				<WindowButton label={t("titleBar.minimize")} onClick={() => getCurrentWindow().minimize()}>
 					<path d="M0 5.5h10" />

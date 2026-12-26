@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { LuCheck, LuHistory, LuMessageSquare, LuSearch, LuTrash2 } from "react-icons/lu";
 import type { SavedChatMatch } from "@/types/chat";
@@ -72,10 +73,10 @@ const dayLabel = (at: number, now: number, labels: SavedMatchPickerLabels) => {
 		? labels.today
 		: day === "yesterday"
 			? labels.yesterday
-			: new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", weekday: "short" });
+			: new Date(at).toLocaleDateString(dateLocale(), { month: "short", day: "numeric", weekday: "short" });
 };
 
-const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = (at: number) => new Date(at).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
 
 export const SavedMatchPicker = ({
 	matches,

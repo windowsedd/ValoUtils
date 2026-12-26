@@ -174,7 +174,7 @@ export const fittingSize = (wanted: number, width: number, height: number) =>
 
 let applied = SIZE.default;
 const listeners = new Set<() => void>();
-/** For useSyncExternalStore: the size in use, which can be below the chosen one. */
+/** For useSyncExternalStore: `savedSize`, and the size in use, which can be below it. */
 export const subscribeSize = (listener: () => void) => {
 	listeners.add(listener);
 	return () => {
@@ -197,6 +197,7 @@ const fitSize = async () => {
 
 export const setSize = (value: number) => {
 	localStorage.setItem(SIZE_KEY, String(clampSize(value)));
+	for (const listener of listeners) listener();
 	return fitSize();
 };
 

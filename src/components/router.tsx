@@ -1,3 +1,4 @@
+import { openBotTab } from "@/util/deep-links";
 import { reportIpcError } from "@/util/ipc";
 import { invoke } from "@tauri-apps/api/core";
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -174,7 +175,14 @@ const Router = ({ banner }: { banner?: React.ReactNode }) => {
 
 	return (
 		<div className="flex h-full min-h-0 w-full flex-col">
-		<TitleBar page={t(allRoutes.find((route) => route.id === selectedId)?.title ?? "")} />
+		<TitleBar
+			page={t(allRoutes.find((route) => route.id === selectedId)?.title ?? "")}
+			// Not offered while the Bot page is hidden in Settings.
+			onOpenRelay={routes.some((route) => route.id === "fake-player") ? () => {
+				openBotTab("relay");
+				selectRoute("fake-player");
+			} : undefined}
+		/>
 		{banner}
 		<div
 			className="flex min-h-0 w-full flex-1 overflow-hidden bg-(--chrome)"

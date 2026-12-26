@@ -50,7 +50,29 @@ const prepareClone = (root: HTMLElement, hideNames: HideNames, hiddenName: strin
   }
 };
 
-export type ExportOptions = { hideNames: HideNames; hiddenName: string; players: readonly ExportPlayer[] };
+export type ExportOptions = {
+  hideNames: HideNames;
+  hiddenName: string;
+  players: readonly ExportPlayer[];
+  /** The saved AI summary, shown between the match card and the chat. */
+  summary?: { title: string; text: string };
+};
+
+const summaryCard = ({ title, text }: { title: string; text: string }) => {
+  const card = document.createElement("section");
+  card.dataset.exportSummary = "";
+  card.className = "mt-3 rounded-[8px] border border-(--border) bg-(--control)/50 px-4 py-3";
+  const heading = document.createElement("p");
+  heading.className = "mb-1.5 text-[11px] font-semibold text-(--accent-selected)";
+  heading.textContent = title;
+  const body = document.createElement("p");
+  body.className = "whitespace-pre-wrap wrap-anywhere text-[12px] leading-5 text-(--text-primary)";
+  // So hidden names are taken out of it like out of a message.
+  body.dataset.exportBody = "";
+  body.textContent = text;
+  card.append(heading, body);
+  return card;
+};
 
 /**
  * Lays out a copy of the whole saved chat in `source` (match card and every
@@ -59,7 +81,7 @@ export type ExportOptions = { hideNames: HideNames; hiddenName: string; players:
  */
 const withSheet = async <T>(
   source: HTMLElement,
-  { hideNames, hiddenName, players }: ExportOptions,
+  { hideNames, hiddenName, players, summary }: ExportOptions,
   use: (sheet: HTMLElement) => Promise<T>,
 ): Promise<T> => {
   const header = source.querySelector<HTMLElement>("[data-saved-match-header]");
@@ -71,6 +93,7 @@ const withSheet = async <T>(
   const sheet = document.createElement("div");
   sheet.style.cssText = `width:${SHEET_WIDTH}px;padding:16px;background:var(--surface)`;
   if (header) sheet.append(header.cloneNode(true));
+  if (summary) sheet.append(summaryCard(summary));
   const lines = log.cloneNode(true) as HTMLElement;
   lines.style.cssText = "overflow:visible;height:auto;flex:none";
   sheet.append(lines);

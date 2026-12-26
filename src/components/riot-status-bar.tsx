@@ -101,7 +101,7 @@ const RiotStatusBar = ({ compact = false }: RiotStatusBarProps) => {
 					return;
 				}
 				showModal({
-					title: `Settings - ${info.username}`,
+					title: t("riotStatus.settingsOf", { name: info.username }),
 					body: (
 						<ParsedSettingsViewer
 							rawSettings={data.settings}
