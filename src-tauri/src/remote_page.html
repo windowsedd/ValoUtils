@@ -107,6 +107,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; background
   border-radius: 4px 12px 12px 12px; font-size: 15px; line-height: 1.4;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.msg.ally { align-self: flex-end; align-items: flex-end; }
+.msg.ally .bubble { border-radius: 12px 4px 12px 12px; }
 .msg.you .bubble { border-color: var(--accent-border); background: var(--accent-soft); border-radius: 12px 4px 12px 12px; }
 .side {
   flex: none; align-self: center; padding: 1px 5px; border-radius: 4px;
@@ -549,6 +551,8 @@ const STRINGS = {
     leaveParty: "離開隊伍",
   },
 };
+/** Times in the page's language; English keeps the phone's own variant. */
+const dateLang = () => lang === "en" && (navigator.language || "").startsWith("en") ? navigator.language : lang;
 let lang = STRINGS[document.documentElement.lang] ? document.documentElement.lang : "en";
 function t(key, vars) {
   let text = (STRINGS[lang] || STRINGS.en)[key] ?? STRINGS.en[key] ?? key;
@@ -615,11 +619,11 @@ function ms(t) {
 }
 function clock(t) {
   const d = new Date(ms(t)); if (!ms(t)) return "";
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString(dateLang(), { hour: "2-digit", minute: "2-digit" });
   // Whisper history reaches back days; older lines carry their date.
   return d.toDateString() === new Date().toDateString()
     ? time
-    : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
+    : d.toLocaleDateString(dateLang(), { month: "short", day: "numeric" }) + " " + time;
 }
 
 // ---- polling
@@ -808,7 +812,7 @@ function thread(messages, tagSides) {
     const cont = prev && senderName(prev) === senderName(m) && prev.side === m.side && ms(m.time) - ms(prev.time) < 120000;
     const tag = tagSides && !m.you && (m.side === "ally" || m.side === "enemy")
       ? el("span", { class: "side " + m.side }, t(m.side)) : null;
-    box.append(el("div", { class: "msg" + (m.you ? " you" : "") + (cont ? " cont" : "") },
+    box.append(el("div", { class: "msg" + (m.you ? " you" : tag && m.side === "ally" ? " ally" : "") + (cont ? " cont" : "") },
       // A nameless player's tag already says who they are: "Enemy 12:18", not "Enemy Enemy".
       el("div", { class: "meta" },
         m.you || (tag && !m.from) ? null : el("span", { class: "who" }, senderName(m)),

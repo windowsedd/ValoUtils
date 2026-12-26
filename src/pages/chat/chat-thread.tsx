@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { InlineLoading } from "@/components/loading";
 import type { ChatMessage, ChatRound } from "@/types/chat";
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
@@ -276,7 +277,7 @@ export const ChatThread = ({
 									className={`flex items-center gap-3 text-[10px] font-medium text-(--text-muted) before:h-px before:flex-1 before:bg-(--line) after:h-px after:flex-1 after:bg-(--line) ${index === 0 ? "mb-4" : "mb-4 mt-6"}`}
 								>
 									{/* "Yesterday" would go stale in an exported image, so it carries the date too. */}
-									<span data-export-text={new Date(dayDivider).toLocaleDateString(undefined, { dateStyle: "medium" })}>
+									<span data-export-text={new Date(dayDivider).toLocaleDateString(dateLocale(), { dateStyle: "medium" })}>
 										{labels.formatDay(dayDivider)}
 									</span>
 								</div>

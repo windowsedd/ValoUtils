@@ -1,3 +1,4 @@
+import { SizeShortcuts } from "@/components/size-shortcuts";
 import AlertContainer from "@/components/alert-container.tsx";
 import RiotClientWatcher from "@/components/riot-client-watcher.tsx";
 import { Router, RouterProvider } from "@/components/router";
@@ -69,6 +70,7 @@ const AppShell = () => {
 				    squarely on top of the full-width
 				    "Check for Updates" button at the bottom of the About page. */}
 				<AppToaster />
+				<SizeShortcuts />
 				<AlertContainer>
 					<RouterProvider
 						routes={[
@@ -162,8 +164,7 @@ const AppShell = () => {
 						<LiveGameProvider>
 							<RiotClientWatcher>
 								<div className="flex flex-col h-screen bg-(--background) overflow-hidden">
-									<RelayBanner />
-									<Router />
+									<Router banner={<RelayBanner />} />
 								</div>
 							</RiotClientWatcher>
 						</LiveGameProvider>

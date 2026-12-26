@@ -39,15 +39,29 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   states in: WebView2 pauses animations in an unfocused window. Chat and Live Game keep
   their skeletons.
 - **Font and size** (Settings → General → Appearance): `src/util/appearance.ts`, started from
-  `main.tsx`, kept in localStorage (`valoutils.font`, `.font-custom`, `.size`). Fonts replace
+  `main.tsx`, kept in localStorage (`valoutils.font`, `.font-custom`, `.text-size`, `.size`). Fonts replace
   `--font-ui` / `--font-numbers`; so give text no fixed `font-family`. Each cute font is a stack
   with Chinese and Korean partners from Google Fonts, fetched when chosen or when the picker
   shows; small ones get `size-adjust` on their own faces only (`scaleFaces`), and faked bold is
   off. Custom takes any font installed in Windows; a font
   file (`font-file.ts`, up to 40 MB) is copied to IndexedDB and shown through an `@font-face`
-  rule, which chat export needs. Size (80–200%) is the webview's own zoom
+  rule, which chat export needs. Text size (`--text-scale`, 80–150%) reaches every
+  `text-[11px]` through `scripts/postcss-text-scale.js`, which runs after Tailwind; inline
+  `fontSize` styles would miss it. 1em icons are kept at their size (`index.css`). Interface size (80–200%) is the webview's own zoom
   (`core:webview:allow-set-webview-zoom`), held back by `fittingSize` so pages never get less
-  than the 760×560 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it.
+  than the 760×596 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it. Ctrl with
+  `+` / `-` / `0` changes it in steps of 10 on any page (`size-shortcuts.tsx`).
+- **Dates and mode names**: pass `dateLocale()` (`src/util/date-locale.ts`) to every
+  `toLocale…String`, never `undefined`, or dates follow Windows instead of the app's language.
+  Game modes go through `queueLabel` (`valorant-queues.ts`: Riot's official names in all three
+  languages; `englishQueueLabel` for AI prompts).
+- **Title bar**: `decorations` is false, so `src/components/title-bar.tsx` (rendered by `Router`)
+  draws it: logo, version, page name, chat status (`chatLink`, same reading as the tray) and the window
+  buttons. `data-tauri-drag-region="deep"` gives dragging and double-click to maximize; Close
+  goes through `CloseRequested`, so close to tray still applies. It is 36px (`--title-bar`),
+  included in the window's 760×596 minimum, and sits above dialogs; full-window layers start
+  below it (`top-(--title-bar)`). Clicking the chat status opens Bot → Relay (`openBotTab`), unless
+  the Bot page is hidden.
 - **SWR** — data fetching in the frontend
 - **tauri-plugin-updater** — auto-update via GitHub Releases (`latest.json`, minisign-signed)
 - **Aptabase** — anonymous analytics (hand-rolled HTTP ingest in `src-tauri/src/aptabase.rs`)
@@ -545,7 +559,9 @@ never shows a friend. Hidden names typed in messages are swapped too
 in the saved `speakers`. `data-export-skip`, `data-export-show`,
 `data-export-text`, `data-sender-name`, `data-sender-agent` and `data-speaker-names`
 mark what changes in the copy. Art is fetched with `cache: "no-store"`: the page's
-`<img>`s cache it without CORS headers, which would leave it blank. **AI summary**
+`<img>`s cache it without CORS headers, which would leave it blank.
+Include the AI summary (`valoutils.chat.export-summary`, off by default, shown only when the room has one)
+puts the saved summary under the match card, names hidden the same way. **AI summary**
 sends the viewed room as text (`chat-summary.ts`, newest 18,000 characters) with
 speakers as You / Ally Sage / Enemy Yoru, never PUUIDs, and names typed in chat
 replaced the same way (`prompts::CHAT_SUMMARY`: story, key moments, players, slang;
@@ -917,7 +933,8 @@ Settings → Remote chat (`remoteEnabled`, default false) starts `src-tauri/src/
 an axum server on `0.0.0.0`, port 47824 first (saved as `remotePort`). It serves a
 self-contained phone page (`src-tauri/src/remote_page.html`, chats sidebar: a fixed column from 760px, a ☰ drawer below; no CDN, DOM built with
 `textContent`; dark only, styled like the desktop Chat with the app's `index.css`
-tokens, segmented channel tabs with live dots, bordered bubbles (yours accent-tinted),
+tokens, segmented channel tabs with live dots, bordered bubbles (yours accent-tinted;
+in All chat allies' sit on your side, as on the desktop),
 the paper-plane composer, and Archivo / Chivo Mono served from the binary at
 `/fonts/*.woff2` (`remote_fonts/`, latin subset, SIL OFL; CSP `font-src 'self'`)) at `/` and a JSON API: `GET /api/state` (Party/Team/All rooms with
 their last 100 lines, `ended` rooms read-only, friends with unread counts and the
@@ -983,7 +1000,9 @@ game. Launch arguments still apply, minus product/patchline/config-URL flags.
 Both launch commands (and MCP `open_valorant`) no longer refuse a running
 client: `launch_in_running_client` asks it to start the game through
 `POST /product-launcher/v1/products/{product}/patchlines/{patchline}` (its Play
-button), or after sign-in via `watch_game_start` when it is signed out. The
+button), or after sign-in via `watch_game_start` when it is signed out. The client
+often answers that POST only once the game is up, past the 10 s limit, so a timeout
+counts as still starting and `watch_game_start` takes over. The
 reply has `runningClient`, `waitingForSignIn` and `relayActive` (the client is
 connected through the XMPP relay). The login panel then shows one Launch
 VALORANT button, and offers Restart through relay only while `relayActive` is

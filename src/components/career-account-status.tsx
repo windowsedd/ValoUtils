@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { InlineLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
@@ -26,7 +27,7 @@ export const CareerAccountStatus = ({ puuid }: { puuid: string }) => {
   const interventions = response?.success && response.interventions.success ? readInterventions(response.interventions.data) : null;
   const expiry = (value: string) => {
     const time = Date.parse(value);
-    return Number.isFinite(time) ? t(time <= Date.now() ? "career.statusExpired" : "career.statusExpires", {date: new Date(time).toLocaleString()}) : "";
+    return Number.isFinite(time) ? t(time <= Date.now() ? "career.statusExpired" : "career.statusExpires", {date: new Date(time).toLocaleString(dateLocale())}) : "";
   };
   const label = (value: string) => value.replace(/Effect$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
   const failure = (check: Check | undefined) => t(check && !check.success && check.code === "accountChanged" ? "career.statusAccountChanged" : "career.statusUnavailable");

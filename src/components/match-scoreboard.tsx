@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { InlineLoading } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { listenEvent } from "@/util/ipc";
@@ -176,7 +177,7 @@ const TEAM_COLORS: Record<string, string> = { Red: "#ff4655", Blue: "#22d3ee" };
 export const teamColor = (teamId: string) => TEAM_COLORS[teamId] ?? "#6b7280";
 
 export const formatDateTime = (ms: number) =>
-	ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+	ms ? new Date(ms).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" }) : "—";
 
 export const formatDuration = (ms: number) => {
 	const total = Math.floor(ms / 1000);

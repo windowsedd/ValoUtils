@@ -1,10 +1,11 @@
-import { listenEvent, reportIpcError } from "@/util/ipc";
+import { reportIpcError } from "@/util/ipc";
+import { type PresenceMode, useRelayPresence } from "@/util/use-relay-presence";
 import { invoke } from "@tauri-apps/api/core";
 import CustomButton from "@/components/button";
 import { useDynamicModal } from "@/components/dynamic-modal";
 import { navbarLayout } from "@/components/navbar-layout";
 import { ParsedSettingsViewer } from "@/components/parsed-settings-viewer";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RiotClientActions } from "@/components/riot-client-actions";
@@ -16,17 +17,6 @@ type Status = "loading" | "offline" | "online";
 type StatusInfo = {
 	status: Status;
 	username?: string;
-};
-
-type PresenceMode = "online" | "offline" | "mobile";
-
-type PresenceInfo = {
-	mode: PresenceMode;
-	relayRunning: boolean;
-	relayPort: number | null;
-	activeConnections: number;
-	upstreamReady: boolean;
-	lastWarning: string | null;
 };
 
 type RiotStatusBarProps = {
@@ -53,7 +43,7 @@ const dot: Record<Status, string> = {
 
 const RiotStatusBar = ({ compact = false }: RiotStatusBarProps) => {
 	const [info, setInfo] = useState<StatusInfo>({ status: "loading" });
-	const [presence, setPresence] = useState<PresenceInfo | null>(null);
+	const { presence, apply: applyPresence } = useRelayPresence();
 	const [menuOpen, setMenuOpen] = useState(false);
 	// The compact trigger's tooltip; hidden while the menu is open beside it.
 	const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -92,32 +82,9 @@ const RiotStatusBar = ({ compact = false }: RiotStatusBarProps) => {
 		};
 	}, []);
 
-	const applyPresence = useCallback((message: any) => {
-			try {
-				const data = message;
-				if (data?.success && data.presence) setPresence(data.presence);
-			} catch {
-				/* Keep the last known relay state. */
-			}
-		}, []);
-
-	useEffect(() => {
-		let active = true;
-
-		const unlistenapplyPresence = listenEvent("presence:status-changed", applyPresence);
-		invoke<any>("presence_status_get").then(reply => { if (active) applyPresence(reply); }).catch(error => { if (active) applyPresence({ success: false, error: String(error) }); });
-		const interval = setInterval(() => invoke<any>("presence_status_get").then(reply => { if (active) applyPresence(reply); }).catch(error => { if (active) applyPresence({ success: false, error: String(error) }); }), 4000);
-		return () => {active = false;
-
-			clearInterval(interval);
-
-			unlistenapplyPresence();
-		};
-	}, [applyPresence]);
-
 	const setMode = (mode: PresenceMode) => {
 		if (!presence || presence.activeConnections < 1) return;
-		invoke<any>("presence_status_set", { args: [mode] }).then(applyPresence).catch(error => applyPresence({ success: false, error: String(error) }));
+		invoke<any>("presence_status_set", { args: [mode] }).then(applyPresence).catch(reportIpcError);
 		invoke("analytics_track", { args: ["presence_mode", JSON.stringify({ mode })] }).catch(reportIpcError);
 		setMenuOpen(false);
 	};
@@ -134,7 +101,7 @@ const RiotStatusBar = ({ compact = false }: RiotStatusBarProps) => {
 					return;
 				}
 				showModal({
-					title: `Settings - ${info.username}`,
+					title: t("riotStatus.settingsOf", { name: info.username }),
 					body: (
 						<ParsedSettingsViewer
 							rawSettings={data.settings}

@@ -129,6 +129,9 @@
 	--ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
 	--ease-move: cubic-bezier(0.77, 0, 0.175, 1);
 	--duration-press: 150ms;
+
+	/* Height of components/title-bar.tsx, for layers that must start below it. */
+	--title-bar: 36px;
 	--duration-tab: 200ms;
 	--duration-page: 220ms;
 }
@@ -165,6 +168,15 @@ h6 {
 	font-weight: 600;
 	letter-spacing: -0.01em;
 	color: var(--text-primary);
+}
+
+/* Text size (--text-scale) is for words: icons drawn at 1em keep their size, or
+   they would outgrow the fixed squares they sit in. */
+@layer base {
+	svg[height="1em"] {
+		width: calc(1em / var(--text-scale, 1));
+		height: calc(1em / var(--text-scale, 1));
+	}
 }
 
 /*

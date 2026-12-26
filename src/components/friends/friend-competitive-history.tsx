@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { formatDpr } from "@/components/match-dpr";
 import { MatchScoreboard, useMatchAssets, useMatchDetails } from "@/components/match-scoreboard";
 import { openPlayerPage } from "@/util/deep-links";
@@ -107,7 +108,7 @@ export const FriendMatchHistory = ({
 				const map = mapName(matchDetails?.mapId, assets.maps) || t("friends.profileUnknownMap");
 				const thumbnail = mapIcon(matchDetails?.mapId, assets.maps);
 				const tierIcon = tierAfter > 0 ? assets.tiers.get(tierAfter)?.icon : null;
-				const date = match.startMillis ? new Date(match.startMillis).toLocaleDateString() : "—";
+				const date = match.startMillis ? new Date(match.startMillis).toLocaleDateString(dateLocale()) : "—";
 				const team = player ? matchDetails?.teams.find((item) => item.teamId === player.teamId) : undefined;
 				const won = team?.won;
 				const accent = competitive && rr != null ? (rr > 0 ? POS : rr < 0 ? NEG : NEUTRAL) : won === true ? POS : won === false ? NEG : NEUTRAL;

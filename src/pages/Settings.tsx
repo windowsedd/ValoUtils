@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { LoadingMark } from "@/components/loading";
 import CustomButton from "@/components/button";
 import { AiModelPicker } from "@/components/ai-model-picker";
@@ -8,8 +9,8 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/util/toast";
 import { useTranslation } from "react-i18next";
 import { FaGlobe, FaRocket, FaCode, FaChartBar, FaLanguage, FaKey, FaArrowUpRightFromSquare, FaCopy, FaCheck, FaEye, FaEyeSlash, FaBook, FaComments, FaGaugeHigh, FaListOl, FaUserSecret, FaTerminal, FaWindowMinimize } from "react-icons/fa6";
-import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuScaling, LuScrollText, LuSettings } from "react-icons/lu";
-import { FontSetting, SizeSetting } from "@/components/appearance-settings";
+import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuALargeSmall, LuScaling, LuScrollText, LuSettings } from "react-icons/lu";
+import { FontSetting, SizeSetting, TextSizeSetting } from "@/components/appearance-settings";
 import { DisplaySetting } from "@/components/display-setting";
 import { McpSettings } from "@/components/mcp-settings";
 import { RemoteSettings } from "@/components/remote-settings";
@@ -398,8 +399,8 @@ const applyClientInfo = (msg: any) => {
         setCertImporting(true);
         try {
             const data = await invoke<{ success: boolean; cancelled?: boolean; error?: string; expiresAt?: number }>("presence_cert_import", { args: [appConfig.presenceCert] });
-            if (!data.success && !data.cancelled) throw new Error(data.error || "Could not import the certificate.");
-            if (data.success && data.expiresAt) toast.info(`Certificate imported. Valid until ${new Date(data.expiresAt * 1000).toLocaleDateString()}.`);
+            if (!data.success && !data.cancelled) throw new Error(data.error || t("settings.pfxFailed"));
+            if (data.success && data.expiresAt) toast.info(t("settings.pfxImported", { date: new Date(data.expiresAt * 1000).toLocaleDateString(dateLocale(), { dateStyle: "medium" }) }));
         } finally { setCertImporting(false); }
     };
 
@@ -471,6 +472,7 @@ const applyClientInfo = (msg: any) => {
 				</SettingsGroup>
 				<SettingsGroup title={t("settings.groupAppearance")}>
 				<FontSetting />
+				<SettingRow icon={<LuALargeSmall />} label={t("settings.textSize")} description={t("settings.textSizeDesc")} right={<TextSizeSetting />} />
 				<SettingRow icon={<LuScaling />} label={t("settings.size")} description={t("settings.sizeDesc")} right={<SizeSetting />} />
 				</SettingsGroup>
 				<SettingsGroup title={t("settings.groupWindow")}>

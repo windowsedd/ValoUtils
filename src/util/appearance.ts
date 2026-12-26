@@ -59,6 +59,7 @@ const FALLBACK = '"Archivo", "Segoe UI", sans-serif';
 const FONT_KEY = "valoutils.font";
 const CUSTOM_FONT_KEY = "valoutils.font-custom";
 const SIZE_KEY = "valoutils.size";
+const TEXT_KEY = "valoutils.text-size";
 
 /** A family name as typed, without the characters that would end a CSS string. */
 export const cleanFontName = (name: string) => name.replace(/["\\\n\r;{}]/g, "").trim().slice(0, 80);
@@ -140,22 +141,40 @@ export const isFontInstalled = (name: string): boolean => {
 };
 
 /** Percent. */
-export const SIZE = { min: 80, max: 200, step: 5, default: 100 } as const;
+export type SizeRange = { min: number; max: number; step: number; default: number };
+/** Everything, through the webview's zoom. */
+export const SIZE: SizeRange = { min: 80, max: 200, step: 5, default: 100 };
+/** Only the words; controls keep their size, so there is less room to grow. */
+export const TEXT: SizeRange = { min: 80, max: 150, step: 5, default: 100 };
 /** The window's minimum size in tauri.conf.json, which every page is laid out for. */
-const LAYOUT = { width: 760, height: 560 };
+const LAYOUT = { width: 760, height: 596 };
 
-export const clampSize = (value: number) =>
-	Number.isFinite(value) ? Math.min(SIZE.max, Math.max(SIZE.min, Math.round(value))) : SIZE.default;
+export const clampSize = (value: number, range: SizeRange = SIZE) =>
+	Number.isFinite(value) ? Math.min(range.max, Math.max(range.min, Math.round(value))) : range.default;
 
 export const savedSize = () => clampSize(Number(localStorage.getItem(SIZE_KEY) ?? SIZE.default));
+export const savedTextSize = () => clampSize(Number(localStorage.getItem(TEXT_KEY) ?? TEXT.default), TEXT);
+
+/** scripts/postcss-text-scale.js multiplies every text size by this. */
+const applyTextSize = (value: number) => {
+	const root = document.documentElement.style;
+	if (value === TEXT.default) root.removeProperty("--text-scale");
+	else root.setProperty("--text-scale", String(value / 100));
+};
+
+export const setTextSize = (value: number) => {
+	const size = clampSize(value, TEXT);
+	localStorage.setItem(TEXT_KEY, String(size));
+	applyTextSize(size);
+};
 
 /** The size that still leaves pages the room they need; a small window can't show a large one. */
 export const fittingSize = (wanted: number, width: number, height: number) =>
 	wanted <= 100 ? wanted : Math.max(100, Math.min(wanted, Math.floor(Math.min(width / LAYOUT.width, height / LAYOUT.height) * 100)));
 
-let applied: number = SIZE.default;
+let applied = SIZE.default;
 const listeners = new Set<() => void>();
-/** For useSyncExternalStore: the size in use, which can be below the chosen one. */
+/** For useSyncExternalStore: `savedSize`, and the size in use, which can be below it. */
 export const subscribeSize = (listener: () => void) => {
 	listeners.add(listener);
 	return () => {
@@ -178,12 +197,14 @@ const fitSize = async () => {
 
 export const setSize = (value: number) => {
 	localStorage.setItem(SIZE_KEY, String(clampSize(value)));
+	for (const listener of listeners) listener();
 	return fitSize();
 };
 
 /** Applies the saved choices at startup and keeps the size fitting the window. */
 export const startAppearance = () => {
 	applyFont(savedFont(), savedCustomFont());
+	applyTextSize(savedTextSize());
 	const fit = () => void fitSize().catch((error) => console.error("Could not set the interface size", error));
 	fit();
 	let timer: ReturnType<typeof setTimeout> | undefined;

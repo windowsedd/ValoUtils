@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fontFileProblem } from "./font-file";
-import { clampSize, cleanFontName, CUTE_FONTS, fittingSize, fontStack, scaleFaces } from "./appearance";
+import { scaledValue } from "../../scripts/postcss-text-scale.js";
+import { TEXT, clampSize, cleanFontName, CUTE_FONTS, fittingSize, fontStack, scaleFaces } from "./appearance";
 
 const root = join(import.meta.dir, "../..");
 
@@ -43,6 +44,23 @@ describe("font file", () => {
 	});
 });
 
+describe("text size", () => {
+	test("fixed text sizes and line heights follow it, relative ones already do", () => {
+		const scaled = (value: string) => `calc(${value} * var(--text-scale, 1))`;
+		expect(scaledValue("font-size", "11px")).toBe(scaled("11px"));
+		expect(scaledValue("font-size", "var(--text-sm)")).toBe(scaled("var(--text-sm)"));
+		expect(scaledValue("line-height", "calc(var(--spacing) * 5)")).toBe(scaled("calc(var(--spacing) * 5)"));
+		expect(scaledValue("font-size", scaled("11px"))).toBe(scaled("11px"));
+		for (const [property, value] of [["font-size", ".94em"], ["font-size", "80%"], ["font-size", "inherit"], ["line-height", "1.4"], ["line-height", "calc(1.25 / .875)"], ["line-height", "var(--tw-leading, var(--text-sm--line-height))"], ["--tw-leading", "var(--leading-tight)"]]) {
+			expect(scaledValue(property!, value!)).toBe(value!);
+		}
+	});
+
+	test("it has its own, smaller range", () => {
+		expect([clampSize(200, TEXT), clampSize(10, TEXT), clampSize(Number.NaN, TEXT)]).toEqual([150, 80, 100]);
+	});
+});
+
 describe("size", () => {
 	test("sizes are whole percents within range, and nonsense is the default", () => {
 		expect([clampSize(10), clampSize(112.4), clampSize(900), clampSize(Number.NaN)]).toEqual([80, 112, 200, 100]);
@@ -50,9 +68,9 @@ describe("size", () => {
 
 	test("a large size is held back until the window has room, never below 100%", () => {
 		expect(fittingSize(150, 1920, 1080)).toBe(150);
-		expect(fittingSize(150, 1000, 720)).toBe(128);
-		expect(fittingSize(150, 760, 560)).toBe(100);
-		expect(fittingSize(80, 760, 560)).toBe(80);
+		expect(fittingSize(150, 1000, 756)).toBe(126);
+		expect(fittingSize(150, 760, 596)).toBe(100);
+		expect(fittingSize(80, 760, 596)).toBe(80);
 	});
 
 	test("the window minimum it relies on matches the app, and the app may set the zoom", () => {

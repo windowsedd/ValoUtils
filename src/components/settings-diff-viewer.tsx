@@ -1,3 +1,4 @@
+import i18n from "i18next";
 import { parseGameSettings } from "@/util/settings-parser.ts";
 import type { ActionMapping, RawGameSettings } from "@/types/valorant-settings.ts";
 
@@ -144,22 +145,22 @@ export function SettingsDiffViewer({ nameA, nameB, rawA, rawB }: Props) {
                     <span className="text-green-400 truncate max-w-40" title={nameB}>{nameB}</span>
                 </div>
                 <span className="text-xs text-gray-500 bg-white/5 px-2 py-0.5 rounded shrink-0">
-                    {total} difference{total !== 1 ? "s" : ""}
+                    {i18n.t("settingsDiff.count", { count: total })}
                 </span>
             </div>
 
             {total === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 gap-2 text-gray-500">
                     <span className="text-4xl text-green-400/50">✓</span>
-                    <span className="text-sm">Profiles are identical</span>
+                    <span className="text-sm">{i18n.t("settingsDiff.identical")}</span>
                 </div>
             ) : (
                 <div className="overflow-y-auto max-h-120 pr-1">
-                    <Section title="Gameplay / Toggles" diffs={boolDiffs}  />
-                    <Section title="Sliders"             diffs={floatDiffs} />
-                    <Section title="Counters"            diffs={intDiffs}   />
-                    <Section title="Text"                diffs={stringDiffs}/>
-                    <Section title="Keybinds"            diffs={keybindDiffs}/>
+                    <Section title={i18n.t("settingsDiff.toggles")} diffs={boolDiffs}  />
+                    <Section title={i18n.t("settingsDiff.sliders")}             diffs={floatDiffs} />
+                    <Section title={i18n.t("settingsDiff.counters")}            diffs={intDiffs}   />
+                    <Section title={i18n.t("settingsDiff.text")}                diffs={stringDiffs}/>
+                    <Section title={i18n.t("settingsDiff.keybinds")}            diffs={keybindDiffs}/>
                 </div>
             )}
         </div>

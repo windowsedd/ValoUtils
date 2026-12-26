@@ -184,6 +184,7 @@ function runPage(opts: {
   vm.runInNewContext(pageScript, context);
 
   return {
+    context,
     location,
     storage,
     replaceStateCalls,
@@ -251,6 +252,19 @@ describe("remote_page.html QR token handling", () => {
     expect(env.storage.has("valoutils-remote-token")).toBe(false);
     expect(env.location.hash).toBe("");
     expect(env.replaceStateCalls).toEqual(["/"]);
+  });
+
+  test("in All chat allies sit on your side, enemies on the other", async () => {
+    const env = runPage({ hash: "" });
+    const line = (side: string, you = false) => ({ text: "gg", time: "2026-01-01T10:00:00Z", from: side, side, you });
+    const classes = (tagSides: boolean) => {
+      env.context.lines = [line("ally", true), line("ally"), line("enemy")];
+      const box = vm.runInContext(`thread(lines, ${tagSides})`, env.context) as MockElement;
+      return box.children.map((child) => (child as MockElement).attrs.class ?? (child as MockElement).className).filter((name) => name?.startsWith("msg"));
+    };
+    expect(classes(true)).toEqual(["msg you", "msg ally", "msg"]);
+    // Team and party chat are all allies, so only your own lines move.
+    expect(classes(false)).toEqual(["msg you", "msg", "msg"]);
   });
 
   test("picks up a new token on hashchange", async () => {

@@ -1,6 +1,5 @@
-import moment from "moment";
-const formatUnixMillis = (millis?: number): string => {
-  const date = moment(millis);
-  return date.format("MM-DD-YYYY HH:mm:ss");
-};
+import { dateLocale } from "./date-locale";
+
+const formatUnixMillis = (millis?: number): string =>
+  millis ? new Date(millis).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" }) : "—";
 export default formatUnixMillis;

@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { LuType } from "react-icons/lu";
 import {
 	appliedSize,
-	clampSize,
 	CUTE_FONTS,
 	type FontId,
 	fontStack,
@@ -13,10 +12,14 @@ import {
 	savedCustomFont,
 	savedFont,
 	savedSize,
+	savedTextSize,
 	setFont,
 	setSize,
+	setTextSize,
 	SIZE,
+	type SizeRange,
 	subscribeSize,
+	TEXT,
 } from "@/util/appearance";
 import { FONT_FILE_MAX_MB, FONT_FILE_TYPES, loadFontFile, removeFontFile, savedFontFileName, saveFontFile } from "@/util/font-file";
 import { reportIpcError } from "@/util/ipc";
@@ -149,47 +152,77 @@ export const FontSetting = () => {
 	);
 };
 
-/** Interface size. It changes on release: resizing mid-drag would move the slider away. */
-export const SizeSetting = () => {
+/** A percent slider. It commits on release: resizing mid-drag would move it away from the pointer. */
+const PercentSlider = ({ label, range, saved, onCommit }: { label: string; range: SizeRange; saved: number; onCommit: (value: number) => void }) => {
 	const { t } = useTranslation();
-	const [size, setChosen] = useState(savedSize);
-	const applied = useSyncExternalStore(subscribeSize, appliedSize, appliedSize);
-	const [saved, setSaved] = useState(size);
-	const commit = (value: number) => {
-		const next = clampSize(value);
-		setChosen(next);
-		if (next === saved) return;
-		setSaved(next);
-		setSize(next).catch(reportIpcError);
-		invoke("analytics_track", { args: ["settings:size", JSON.stringify({ size: next })] }).catch(reportIpcError);
+	const [value, setValue] = useState(saved);
+	// Ctrl and + / − can change it meanwhile.
+	useEffect(() => setValue(saved), [saved]);
+	const commit = (next: number) => {
+		setValue(next);
+		if (next !== saved) onCommit(next);
 	};
 	return (
+		<div className="flex items-center gap-2">
+			<input
+				type="range"
+				aria-label={label}
+				aria-valuetext={`${value}%`}
+				min={range.min}
+				max={range.max}
+				step={range.step}
+				value={value}
+				onChange={(event) => setValue(Number(event.target.value))}
+				onPointerUp={(event) => commit(Number(event.currentTarget.value))}
+				onKeyUp={(event) => commit(Number(event.currentTarget.value))}
+				onBlur={(event) => commit(Number(event.currentTarget.value))}
+				className="w-36 accent-(--accent)"
+			/>
+			<output className="min-w-10 text-right text-[12px] tabular-nums text-(--text-primary)">{value}%</output>
+			<button type="button" disabled={value === range.default} onClick={() => commit(range.default)} className={buttonClass}>
+				{t("settings.sizeReset")}
+			</button>
+		</div>
+	);
+};
+
+const trackSize = (kind: "text" | "interface", size: number) =>
+	invoke("analytics_track", { args: ["settings:size", JSON.stringify({ kind, size })] }).catch(reportIpcError);
+
+/** Only the words. */
+export const TextSizeSetting = () => {
+	const { t } = useTranslation();
+	const [saved, setSaved] = useState(savedTextSize);
+	return (
+		<PercentSlider
+			label={t("settings.textSize")}
+			range={TEXT}
+			saved={saved}
+			onCommit={(size) => {
+				setSaved(size);
+				setTextSize(size);
+				void trackSize("text", size);
+			}}
+		/>
+	);
+};
+
+/** The whole interface, as far as the window has room. */
+export const SizeSetting = () => {
+	const { t } = useTranslation();
+	const saved = useSyncExternalStore(subscribeSize, savedSize, savedSize);
+	const applied = useSyncExternalStore(subscribeSize, appliedSize, appliedSize);
+	return (
 		<div className="flex flex-col items-end gap-1">
-			<div className="flex items-center gap-2">
-				<input
-					type="range"
-					aria-label={t("settings.size")}
-					aria-valuetext={`${size}%`}
-					min={SIZE.min}
-					max={SIZE.max}
-					step={SIZE.step}
-					value={size}
-					onChange={(event) => setChosen(Number(event.target.value))}
-					onPointerUp={(event) => commit(Number(event.currentTarget.value))}
-					onKeyUp={(event) => commit(Number(event.currentTarget.value))}
-					onBlur={(event) => commit(Number(event.currentTarget.value))}
-					className="w-36 accent-(--accent)"
-				/>
-				<output className="w-10 text-right text-[12px] tabular-nums text-(--text-primary)">{size}%</output>
-				<button
-					type="button"
-					disabled={size === SIZE.default}
-					onClick={() => commit(SIZE.default)}
-					className={buttonClass}
-				>
-					{t("settings.sizeReset")}
-				</button>
-			</div>
+			<PercentSlider
+				label={t("settings.size")}
+				range={SIZE}
+				saved={saved}
+				onCommit={(size) => {
+					setSize(size).catch(reportIpcError);
+					void trackSize("interface", size);
+				}}
+			/>
 			{applied < saved && (
 				<p role="status" className="max-w-64 text-right text-[11px] text-(--signal-warn)">{t("settings.sizeLimited", { size: applied })}</p>
 			)}

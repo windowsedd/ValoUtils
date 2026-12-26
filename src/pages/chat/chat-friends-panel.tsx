@@ -321,7 +321,7 @@ export const ChatFriendsPanel = (props: ChatFriendsPanelProps) => {
 				<div
 					ref={drawerRef}
 					data-friends-drawer="true"
-					className="fixed inset-0 z-50 flex justify-end bg-black/70 xl:hidden"
+					className="fixed inset-0 top-(--title-bar) z-50 flex justify-end bg-black/70 xl:hidden"
 					onKeyDownCapture={handleEscape}
 				>
 					<button type="button" aria-label={props.labels.close} className="min-w-10 flex-1" onClick={props.onClose} />

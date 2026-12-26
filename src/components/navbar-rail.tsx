@@ -145,7 +145,7 @@ export const NavbarRail = ({
         </div>
 
         <LayoutGroup id="primary-rail">
-          <nav className={navbarLayout.railNav} aria-label="Primary navigation">
+          <nav className={navbarLayout.railNav} aria-label={translate("nav.primary")}>
             <div className={navbarLayout.railRoutes} data-rail-section="routes">
               {directRoutes.map((route, index) => renderRoute(route, index))}
             </div>

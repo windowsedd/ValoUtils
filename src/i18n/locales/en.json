@@ -81,6 +81,7 @@
     "upgradeUnlockedShort": "Unlocked"
   },
   "nav": {
+    "primary": "Main navigation",
     "bloomline": "Bloomline",
     "profiles": "Profiles",
     "career": "Career",
@@ -104,6 +105,8 @@
     "unavailable": "Shield status unavailable"
   },
   "common": {
+    "pageCrashed": "This page crashed.",
+    "retry": "Try again",
     "configServerDown": "Client config server is down.",
     "configWake": "Wake config server",
     "configWaking": "Starting server…",
@@ -164,7 +167,34 @@
     "restartedGame": "Riot Client restarted through the XMPP relay. VALORANT is launching again.",
     "failed": "Could not close the Riot Client."
   },
+  "titleBar": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close",
+    "chat": {
+      "connected": "Chat connected",
+      "waiting": "Waiting for Riot Client",
+      "off": "Chat relay off"
+    },
+    "chatHint": {
+      "connected": "Riot chat runs through ValoUtils, so chat commands and presence work.",
+      "waiting": "The chat relay is ready. Open the Riot Client through ValoUtils to connect it.",
+      "off": "The chat relay isn't running. Start it on the Bot page, under Relay."
+    }
+  },
+  "settingsDiff": {
+    "count_one": "{{count}} difference",
+    "count_other": "{{count}} differences",
+    "identical": "Profiles are identical",
+    "toggles": "Gameplay / Toggles",
+    "sliders": "Sliders",
+    "counters": "Counters",
+    "text": "Text",
+    "keybinds": "Keybinds"
+  },
   "riotStatus": {
+    "settingsOf": "Settings - {{name}}",
     "connecting": "Connecting...",
     "offline": "Riot Client offline",
     "presenceControl": "Riot presence",
@@ -605,6 +635,8 @@
     "lockOrderHint": "Times are since agent select began, checked every 2 s. ⚡ = locked in the first 5 s. A clock time means ValoUtils opened mid-select."
   },
   "chat": {
+    "channels": "Chat channels",
+    "exportSummary": "Include the AI summary",
     "savedMatchHistory": "Match history",
     "currentChat": "Current chat",
     "currentChatHint": "Live Team and All chat",
@@ -797,6 +829,8 @@
     "exportFailed": "Couldn't export the chat"
   },
   "settings": {
+    "pfxFailed": "Could not import the certificate.",
+    "pfxImported": "Certificate imported. Valid until {{date}}.",
     "groupAppearance": "Appearance",
     "font": "Font",
     "fontDesc": "Used across the whole app, for English, Chinese and Korean.",
@@ -812,6 +846,8 @@
     "fontFileHint": "ValoUtils keeps its own copy. Characters the font doesn't have use the default font.",
     "fontFileFailed": "Couldn't use that font file",
     "fontFileErrors": {"type": "Choose a .ttf, .otf, .woff or .woff2 file.", "size": "The file is empty or larger than {{max}} MB.", "broken": "It isn't a valid font, or it's damaged.", "storage": "There isn't enough room to save it."},
+    "textSize": "Text size",
+    "textSizeDesc": "Makes only the text bigger or smaller.",
     "size": "Interface size",
     "sizeDesc": "Makes text and everything else bigger or smaller.",
     "sizeReset": "Reset",

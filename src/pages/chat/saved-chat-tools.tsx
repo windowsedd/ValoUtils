@@ -1,3 +1,4 @@
+import { dateLocale } from "@/util/date-locale";
 import { InlineLoading } from "@/components/loading";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, type RefObject } from "react";
@@ -5,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { LuCopy, LuDownload, LuFileCode, LuImage, LuLanguages, LuSparkles, LuX } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import type { SavedSummary } from "@/types/chat";
 import { aiLanguage, useAiConfigured, type AiReply } from "@/util/ai";
 import { reportIpcError } from "@/util/ipc";
@@ -13,6 +15,7 @@ import { blobToBase64, HIDE_NAMES, renderChatHtml, renderChatImage, type ExportP
 import type { ChatTranslation } from "./use-chat-translation";
 
 const HIDE_NAMES_KEY = "valoutils.chat.export-hide";
+const EXPORT_SUMMARY_KEY = "valoutils.chat.export-summary";
 
 type SummaryEntry = { open: boolean; pending: boolean; summary?: SavedSummary; error?: string };
 
@@ -105,6 +108,7 @@ export const SavedChatTools = ({
 	const [hideNames, setHideNames] = useState<HideNames>(
 		() => HIDE_NAMES.find((mode) => mode === localStorage.getItem(HIDE_NAMES_KEY)) ?? "none",
 	);
+	const [withSummary, setWithSummary] = useState(() => localStorage.getItem(EXPORT_SUMMARY_KEY) === "true");
 	const hideLabels: Record<HideNames, string> = {
 		none: t("chat.exportHideNone"),
 		party: t("chat.exportHideParty"),
@@ -115,7 +119,12 @@ export const SavedChatTools = ({
 	const exportChat = async (kind: "copy" | "save" | "html") => {
 		const chat = source.current;
 		if (!chat) return;
-		const options = { hideNames, hiddenName: t("chat.exportHiddenName"), players };
+		const options = {
+			hideNames,
+			hiddenName: t("chat.exportHiddenName"),
+			players,
+			summary: withSummary && summary.summary ? { title: t("chat.aiSummary"), text: summary.summary.text } : undefined,
+		};
 		setBusy(kind);
 		invoke("analytics_track", { args: ["chat:history-export", JSON.stringify({ kind, hideNames })] }).catch(reportIpcError);
 		try {
@@ -217,6 +226,19 @@ export const SavedChatTools = ({
 							{t(hideNames === "party" ? "chat.exportHidePartyHint" : "chat.exportHideAllHint")}
 						</p>
 					)}
+					{summary.summary && (
+						<label className="mt-3 flex cursor-pointer items-center justify-between gap-3 text-[12px]">
+							{t("chat.exportSummary")}
+							<Switch
+								data-export-with-summary=""
+								checked={withSummary}
+								onCheckedChange={(on) => {
+									setWithSummary(on);
+									localStorage.setItem(EXPORT_SUMMARY_KEY, String(on));
+								}}
+							/>
+						</label>
+					)}
 					<div className="mt-3 grid grid-cols-2 gap-1.5">
 						<Button size="sm" variant="secondary" disabled={busy !== null} pending={busy === "copy"} onClick={() => void exportChat("copy")}>
 							{busy !== "copy" && <LuCopy />}
@@ -262,7 +284,7 @@ export const ChatSummaryCard = ({ summary: { entry, summary, newLines, run, clos
 					{t("chat.aiSummary")}
 					{summary && !entry.pending && (
 						<span className="ml-1.5 font-normal text-(--text-muted)">
-							{new Date(summary.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+							{new Date(summary.createdAt).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })}
 							{newLines > 0 && ` · ${t("chat.aiSummaryNewLines", { count: newLines })}`}
 						</span>
 					)}

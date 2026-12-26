@@ -196,7 +196,8 @@ export const SavedMatchTabs = ({
 	return (
 		<LayoutGroup id={groupId}>
 			<div className="@container shrink-0">
-			<div className="flex items-center justify-between gap-3 border-b border-(--line) px-1">
+			{/* With large text the buttons move to a second line instead of off the edge. */}
+			<div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-(--line) px-1">
 			<div role="tablist" aria-label={labels.scoreboard} className="flex gap-3 @xl:gap-5">
 				{tabs.map((tab, index) => {
 					const active = value === tab;

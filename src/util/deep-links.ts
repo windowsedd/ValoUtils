@@ -100,3 +100,18 @@ export const onPlayerPage = (listener: (player: PlayerPageTarget) => void) => {
 	window.addEventListener("valoutils:player-page", handler);
 	return () => window.removeEventListener("valoutils:player-page", handler);
 };
+
+/** Where the Bot page keeps its last tab. */
+export const BOT_TAB_KEY = "valoutils.bot.tab";
+const BOT_TAB_EVENT = "valoutils:bot-tab";
+
+/** Makes the Bot page show `tab`, whether it is open already or opened next. */
+export const openBotTab = (tab: string) => {
+	localStorage.setItem(BOT_TAB_KEY, tab);
+	window.dispatchEvent(new CustomEvent(BOT_TAB_EVENT, { detail: tab }));
+};
+export const onBotTab = (callback: (tab: string) => void) => {
+	const listener = (event: Event) => callback((event as CustomEvent<string>).detail);
+	window.addEventListener(BOT_TAB_EVENT, listener);
+	return () => window.removeEventListener(BOT_TAB_EVENT, listener);
+};

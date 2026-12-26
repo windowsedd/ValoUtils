@@ -1,3 +1,4 @@
+import { BOT_TAB_KEY, onBotTab } from "@/util/deep-links";
 import { LoadingMark } from "@/components/loading";
 import { reportIpcError } from "@/util/ipc";
 import { SelectMenu } from "@/components/select-menu";
@@ -77,13 +78,12 @@ type RelayDiagnosticResult = {
 
 const BOT_TABS = ["commands", "relay", "conversation", "reference"] as const;
 type BotTab = (typeof BOT_TABS)[number];
-const TAB_STORAGE_KEY = "valoutils.bot.tab";
 const LIFECYCLE_WHENS = CUSTOM_COMMAND_WHENS.filter((when) => isLifecycleWhen(when));
 
 /** The last tab is a per-viewer convenience; storage may be unavailable. */
 const readStoredTab = (): BotTab => {
 	try {
-		const stored = localStorage.getItem(TAB_STORAGE_KEY);
+		const stored = localStorage.getItem(BOT_TAB_KEY);
 		return BOT_TABS.includes(stored as BotTab) ? (stored as BotTab) : "commands";
 	} catch {
 		return "commands";
@@ -261,11 +261,14 @@ const DummyBot = () => {
 	const setTab = (next: BotTab) => {
 		setTabState(next);
 		try {
-			localStorage.setItem(TAB_STORAGE_KEY, next);
+			localStorage.setItem(BOT_TAB_KEY, next);
 		} catch {
 			/* storage unavailable: the tab just isn't remembered */
 		}
 	};
+
+	// The title bar opens Relay while this page may already be showing.
+	useEffect(() => onBotTab((next) => BOT_TABS.includes(next as BotTab) && setTabState(next as BotTab)), []);
 
 	const launched = useCallback((message: any) => {
 		setLaunchBusy(false);
