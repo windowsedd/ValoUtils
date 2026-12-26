@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fontFileProblem } from "./font-file";
-import { clampSize, cleanFontName, CUTE_FONTS, fittingSize, fontStack, scaleFaces } from "./appearance";
+import { scaledValue } from "../../scripts/postcss-text-scale.js";
+import { TEXT, clampSize, cleanFontName, CUTE_FONTS, fittingSize, fontStack, scaleFaces } from "./appearance";
 
 const root = join(import.meta.dir, "../..");
 
@@ -40,6 +41,23 @@ describe("font file", () => {
 		expect(fontFileProblem("a.otf", 0)).toBe("size");
 		expect(fontFileProblem("a.otf", 41 * 1024 * 1024)).toBe("size");
 		expect(fontStack("file")).toBe('"ValoUtils Font File", "Archivo", "Segoe UI", sans-serif');
+	});
+});
+
+describe("text size", () => {
+	test("fixed text sizes and line heights follow it, relative ones already do", () => {
+		const scaled = (value: string) => `calc(${value} * var(--text-scale, 1))`;
+		expect(scaledValue("font-size", "11px")).toBe(scaled("11px"));
+		expect(scaledValue("font-size", "var(--text-sm)")).toBe(scaled("var(--text-sm)"));
+		expect(scaledValue("line-height", "calc(var(--spacing) * 5)")).toBe(scaled("calc(var(--spacing) * 5)"));
+		expect(scaledValue("font-size", scaled("11px"))).toBe(scaled("11px"));
+		for (const [property, value] of [["font-size", ".94em"], ["font-size", "80%"], ["font-size", "inherit"], ["line-height", "1.4"], ["line-height", "calc(1.25 / .875)"], ["line-height", "var(--tw-leading, var(--text-sm--line-height))"], ["--tw-leading", "var(--leading-tight)"]]) {
+			expect(scaledValue(property!, value!)).toBe(value!);
+		}
+	});
+
+	test("it has its own, smaller range", () => {
+		expect([clampSize(200, TEXT), clampSize(10, TEXT), clampSize(Number.NaN, TEXT)]).toEqual([150, 80, 100]);
 	});
 });
 

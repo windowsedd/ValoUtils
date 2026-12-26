@@ -817,6 +817,8 @@
     "fontFileHint": "ValoUtils가 사본을 보관합니다. 글꼴에 없는 글자는 기본 글꼴로 표시됩니다.",
     "fontFileFailed": "이 글꼴 파일을 사용할 수 없습니다",
     "fontFileErrors": {"type": ".ttf, .otf, .woff 또는 .woff2 파일을 선택하세요.", "size": "파일이 비어 있거나 {{max}}MB보다 큽니다.", "broken": "올바른 글꼴이 아니거나 손상된 파일입니다.", "storage": "저장 공간이 부족합니다."},
+    "textSize": "글자 크기",
+    "textSizeDesc": "글자만 키우거나 줄입니다.",
     "size": "화면 크기",
     "sizeDesc": "글자와 모든 요소를 키우거나 줄입니다.",
     "sizeReset": "초기화",

@@ -817,6 +817,8 @@
 		"fontFileHint": "ValoUtils 會保留一份副本。字型中沒有的文字會以預設字型顯示。",
 		"fontFileFailed": "無法使用此字型檔案",
 		"fontFileErrors": {"type": "請選擇 .ttf、.otf、.woff 或 .woff2 檔案。", "size": "檔案是空的，或超過 {{max}} MB。", "broken": "這不是有效的字型檔案，或檔案已損壞。", "storage": "儲存空間不足，無法儲存。"},
+		"textSize": "文字大小",
+		"textSizeDesc": "只放大或縮小文字。",
 		"size": "介面大小",
 		"sizeDesc": "放大或縮小文字與所有內容。",
 		"sizeReset": "重設",

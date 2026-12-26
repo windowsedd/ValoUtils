@@ -170,6 +170,15 @@ h6 {
 	color: var(--text-primary);
 }
 
+/* Text size (--text-scale) is for words: icons drawn at 1em keep their size, or
+   they would outgrow the fixed squares they sit in. */
+@layer base {
+	svg[height="1em"] {
+		width: calc(1em / var(--text-scale, 1));
+		height: calc(1em / var(--text-scale, 1));
+	}
+}
+
 /*
  * Surfaces
  *

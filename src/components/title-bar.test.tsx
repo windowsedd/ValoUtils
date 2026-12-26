@@ -21,6 +21,7 @@ describe("title bar", () => {
 			expect(permissions).toContain(`core:window:allow-${action}`);
 		}
 		expect(read("src/components/router.tsx")).toContain("<TitleBar");
+		expect(read("src/components/title-bar.tsx")).toContain('invoke<string>("version")');
 	});
 
 	test("the window can be dragged while it starts, before the bar is there", () => {

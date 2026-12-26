@@ -39,17 +39,19 @@ ValoUtils is a Windows desktop app (Tauri 2 + React + Vite + TypeScript, Rust ba
   states in: WebView2 pauses animations in an unfocused window. Chat and Live Game keep
   their skeletons.
 - **Font and size** (Settings → General → Appearance): `src/util/appearance.ts`, started from
-  `main.tsx`, kept in localStorage (`valoutils.font`, `.font-custom`, `.size`). Fonts replace
+  `main.tsx`, kept in localStorage (`valoutils.font`, `.font-custom`, `.text-size`, `.size`). Fonts replace
   `--font-ui` / `--font-numbers`; so give text no fixed `font-family`. Each cute font is a stack
   with Chinese and Korean partners from Google Fonts, fetched when chosen or when the picker
   shows; small ones get `size-adjust` on their own faces only (`scaleFaces`), and faked bold is
   off. Custom takes any font installed in Windows; a font
   file (`font-file.ts`, up to 40 MB) is copied to IndexedDB and shown through an `@font-face`
-  rule, which chat export needs. Size (80–200%) is the webview's own zoom
+  rule, which chat export needs. Text size (`--text-scale`, 80–150%) reaches every
+  `text-[11px]` through `scripts/postcss-text-scale.js`, which runs after Tailwind; inline
+  `fontSize` styles would miss it. 1em icons are kept at their size (`index.css`). Interface size (80–200%) is the webview's own zoom
   (`core:webview:allow-set-webview-zoom`), held back by `fittingSize` so pages never get less
   than the 760×596 minimum window in `tauri.conf.json`; keep `LAYOUT` equal to it.
 - **Title bar**: `decorations` is false, so `src/components/title-bar.tsx` (rendered by `Router`)
-  draws it: logo, page name, chat status (`chatLink`, same reading as the tray) and the window
+  draws it: logo, version, page name, chat status (`chatLink`, same reading as the tray) and the window
   buttons. `data-tauri-drag-region="deep"` gives dragging and double-click to maximize; Close
   goes through `CloseRequested`, so close to tray still applies. It is 36px (`--title-bar`),
   included in the window's 760×596 minimum, and sits above dialogs; full-window layers start

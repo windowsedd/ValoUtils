@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -59,6 +60,12 @@ export const TitleBar = ({ page }: { page: string }) => {
 	const { t } = useTranslation();
 	const [maximized, setMaximized] = useState(false);
 	const [focused, setFocused] = useState(true);
+	const [version, setVersion] = useState("");
+	useEffect(() => {
+		invoke<string>("version")
+			.then(setVersion)
+			.catch(() => {});
+	}, []);
 	useEffect(() => {
 		const appWindow = getCurrentWindow();
 		let active = true;
@@ -92,6 +99,7 @@ export const TitleBar = ({ page }: { page: string }) => {
 			<div className="flex min-w-0 flex-1 items-center gap-2 pl-3">
 				<img src={valoUtilsIcon} alt="" draggable={false} className="size-4 shrink-0" />
 				<span className="shrink-0 font-semibold text-(--text-primary)">ValoUtils</span>
+				{version && <span data-app-version="" className="shrink-0 text-[11px] text-(--text-muted)">v{version}</span>}
 				<span className="min-w-0 truncate border-l border-(--border) pl-2 text-(--text-secondary)">{page}</span>
 			</div>
 			<ChatStatus />

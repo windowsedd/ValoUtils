@@ -828,6 +828,8 @@
     "fontFileHint": "ValoUtils keeps its own copy. Characters the font doesn't have use the default font.",
     "fontFileFailed": "Couldn't use that font file",
     "fontFileErrors": {"type": "Choose a .ttf, .otf, .woff or .woff2 file.", "size": "The file is empty or larger than {{max}} MB.", "broken": "It isn't a valid font, or it's damaged.", "storage": "There isn't enough room to save it."},
+    "textSize": "Text size",
+    "textSizeDesc": "Makes only the text bigger or smaller.",
     "size": "Interface size",
     "sizeDesc": "Makes text and everything else bigger or smaller.",
     "sizeReset": "Reset",

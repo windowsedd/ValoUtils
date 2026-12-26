@@ -8,8 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/util/toast";
 import { useTranslation } from "react-i18next";
 import { FaGlobe, FaRocket, FaCode, FaChartBar, FaLanguage, FaKey, FaArrowUpRightFromSquare, FaCopy, FaCheck, FaEye, FaEyeSlash, FaBook, FaComments, FaGaugeHigh, FaListOl, FaUserSecret, FaTerminal, FaWindowMinimize } from "react-icons/fa6";
-import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuScaling, LuScrollText, LuSettings } from "react-icons/lu";
-import { FontSetting, SizeSetting } from "@/components/appearance-settings";
+import { LuBot, LuBrain, LuCornerDownRight, LuGlobe, LuMonitor, LuALargeSmall, LuScaling, LuScrollText, LuSettings } from "react-icons/lu";
+import { FontSetting, SizeSetting, TextSizeSetting } from "@/components/appearance-settings";
 import { DisplaySetting } from "@/components/display-setting";
 import { McpSettings } from "@/components/mcp-settings";
 import { RemoteSettings } from "@/components/remote-settings";
@@ -471,6 +471,7 @@ const applyClientInfo = (msg: any) => {
 				</SettingsGroup>
 				<SettingsGroup title={t("settings.groupAppearance")}>
 				<FontSetting />
+				<SettingRow icon={<LuALargeSmall />} label={t("settings.textSize")} description={t("settings.textSizeDesc")} right={<TextSizeSetting />} />
 				<SettingRow icon={<LuScaling />} label={t("settings.size")} description={t("settings.sizeDesc")} right={<SizeSetting />} />
 				</SettingsGroup>
 				<SettingsGroup title={t("settings.groupWindow")}>
