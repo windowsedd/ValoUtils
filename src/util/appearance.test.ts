@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fontFileProblem } from "./font-file";
 import { clampSize, cleanFontName, CUTE_FONTS, fittingSize, fontStack, scaleFaces } from "./appearance";
 
 const root = join(import.meta.dir, "../..");
@@ -27,6 +28,18 @@ describe("font", () => {
 		expect(fontStack("custom", 'Comic Sans MS"')).toStartWith('"Comic Sans MS", ');
 		expect(fontStack("custom", "  ")).toBeNull();
 		expect(fontStack("default")).toBeNull();
+	});
+});
+
+describe("font file", () => {
+	test("only font files of a sensible size are read", () => {
+		expect(fontFileProblem("My Font.TTF", 5_000_000)).toBeNull();
+		expect(fontFileProblem("a.woff2", 1)).toBeNull();
+		expect(fontFileProblem("collection.ttc", 1)).toBe("type");
+		expect(fontFileProblem("ttf", 1)).toBe("type");
+		expect(fontFileProblem("a.otf", 0)).toBe("size");
+		expect(fontFileProblem("a.otf", 41 * 1024 * 1024)).toBe("size");
+		expect(fontStack("file")).toBe('"ValoUtils Font File", "Archivo", "Segoe UI", sans-serif');
 	});
 });
 

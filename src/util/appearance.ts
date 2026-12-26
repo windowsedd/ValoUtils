@@ -1,14 +1,32 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { FONT_FILE_FAMILY, loadFontFile } from "./font-file";
 
 /**
  * Font and interface size (Settings → General → Appearance). Both are kept in
  * localStorage, like the language, so they apply before the first page paints.
  */
-export type FontId = "default" | "huninn" | "fredoka" | "nunito" | "gaegu" | "cute" | "custom";
+export type FontId =
+	| "default"
+	| "huninn"
+	| "goround"
+	| "iansui"
+	| "wenkai"
+	| "marker"
+	| "hachi"
+	| "mochiy"
+	| "fredoka"
+	| "nunito"
+	| "baloo"
+	| "comic"
+	| "gaegu"
+	| "cute"
+	| "pixel"
+	| "custom"
+	| "file";
 
 type FontPreset = {
-	id: Exclude<FontId, "default" | "custom">;
+	id: Exclude<FontId, "default" | "custom" | "file">;
 	/** The font's own name; not translated. */
 	name: string;
 	/** Google Fonts families, loaded only once the font is needed. */
@@ -21,10 +39,19 @@ type FontPreset = {
 
 export const CUTE_FONTS: readonly FontPreset[] = [
 	{ id: "huninn", name: "Huninn 粉圓", google: "family=Huninn&family=Jua", stack: '"Huninn", "Jua"' },
+	{ id: "goround", name: "Chiron GoRound", google: "family=Chiron+GoRound+TC:wght@400..800", stack: '"Chiron GoRound TC"' },
+	{ id: "iansui", name: "Iansui 芫荽", google: "family=Iansui&family=Gaegu:wght@400;700", stack: '"Iansui", "Gaegu"' },
+	{ id: "wenkai", name: "WenKai 霞鶩文楷", google: "family=LXGW+WenKai+TC:wght@400;700&family=Gaegu:wght@400;700", stack: '"LXGW WenKai TC", "Gaegu"' },
+	{ id: "marker", name: "Marker 霞鶩漫黑", google: "family=LXGW+Marker+Gothic&family=Jua", stack: '"LXGW Marker Gothic", "Jua"' },
+	{ id: "hachi", name: "Hachi Maru Pop", google: "family=Hachi+Maru+Pop&family=Iansui&family=Gaegu:wght@400;700", stack: '"Hachi Maru Pop", "Iansui", "Gaegu"' },
+	{ id: "mochiy", name: "Mochiy Pop", google: "family=Mochiy+Pop+One&family=Huninn&family=Jua", stack: '"Mochiy Pop One", "Huninn", "Jua"' },
 	{ id: "fredoka", name: "Fredoka", google: "family=Fredoka:wght@400..700&family=Huninn&family=Jua", stack: '"Fredoka", "Huninn", "Jua"' },
 	{ id: "nunito", name: "Nunito", google: "family=Nunito:wght@400..800&family=Huninn&family=Jua", stack: '"Nunito", "Huninn", "Jua"' },
+	{ id: "baloo", name: "Baloo", google: "family=Baloo+2:wght@400..800&family=Chiron+GoRound+TC:wght@400..800", stack: '"Baloo 2", "Chiron GoRound TC"' },
+	{ id: "comic", name: "Comic Neue", google: "family=Comic+Neue:wght@400;700&family=Iansui&family=Gaegu:wght@400;700", stack: '"Comic Neue", "Iansui", "Gaegu"' },
 	{ id: "gaegu", name: "Gaegu", google: "family=Gaegu:wght@400;700&family=LXGW+WenKai+TC:wght@400;700", stack: '"Gaegu", "LXGW WenKai TC"', scale: { Gaegu: 122 } },
 	{ id: "cute", name: "Cute Font", google: "family=Cute+Font&family=Huninn", stack: '"Cute Font", "Huninn"', scale: { "Cute Font": 145 } },
+	{ id: "pixel", name: "Pixel", google: "family=Pixelify+Sans:wght@400..700&family=DotGothic16", stack: '"Pixelify Sans", "DotGothic16"' },
 ];
 
 const FALLBACK = '"Archivo", "Segoe UI", sans-serif';
@@ -40,13 +67,14 @@ const preset = (id: FontId) => CUTE_FONTS.find((font) => font.id === id);
 
 /** The CSS for a choice, or null for the app's own font. */
 export const fontStack = (id: FontId, custom = ""): string | null => {
-	const own = preset(id)?.stack ?? (id === "custom" && cleanFontName(custom) ? `"${cleanFontName(custom)}"` : "");
+	const typed = id === "file" ? FONT_FILE_FAMILY : id === "custom" ? cleanFontName(custom) : "";
+	const own = preset(id)?.stack ?? (typed && `"${typed}"`);
 	return own ? `${own}, ${FALLBACK}` : null;
 };
 
 export const savedFont = (): FontId => {
 	const saved = localStorage.getItem(FONT_KEY) as FontId | null;
-	return saved && (saved === "custom" || preset(saved)) ? saved : "default";
+	return saved && (saved === "custom" || saved === "file" || preset(saved)) ? saved : "default";
 };
 export const savedCustomFont = () => localStorage.getItem(CUSTOM_FONT_KEY) ?? "";
 
@@ -77,6 +105,7 @@ export const loadFont = async (id: FontId) => {
 
 const applyFont = (id: FontId, custom: string) => {
 	void loadFont(id);
+	if (id === "file") loadFontFile().catch((error) => console.error("Could not read the saved font file", error));
 	const root = document.documentElement.style;
 	const stack = fontStack(id, custom);
 	for (const [name, value] of [

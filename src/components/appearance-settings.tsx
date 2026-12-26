@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { LuType } from "react-icons/lu";
 import {
@@ -18,16 +18,25 @@ import {
 	SIZE,
 	subscribeSize,
 } from "@/util/appearance";
+import { FONT_FILE_MAX_MB, FONT_FILE_TYPES, loadFontFile, removeFontFile, savedFontFileName, saveFontFile } from "@/util/font-file";
 import { reportIpcError } from "@/util/ipc";
+import { toast } from "@/util/toast";
+
+const buttonClass =
+	"h-7 rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-primary) hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40";
 
 /** Font choices, each written in its own font, and any font installed on this PC. */
 export const FontSetting = () => {
 	const { t } = useTranslation();
 	const [font, setChosen] = useState<FontId>(savedFont);
 	const [custom, setCustom] = useState(savedCustomFont);
+	const [fileName, setFileName] = useState(savedFontFileName);
+	const [reading, setReading] = useState(false);
+	const fileInput = useRef<HTMLInputElement>(null);
 	// The samples need their fonts; only the letters shown are downloaded.
 	useEffect(() => {
 		for (const { id } of CUTE_FONTS) void loadFont(id);
+		loadFontFile().catch(reportIpcError);
 	}, []);
 	const choose = (id: FontId) => {
 		setChosen(id);
@@ -35,10 +44,30 @@ export const FontSetting = () => {
 		// Never the custom font's name.
 		invoke("analytics_track", { args: ["settings:font", JSON.stringify({ font: id })] }).catch(reportIpcError);
 	};
+	const chooseFile = async (file: File | undefined) => {
+		if (!file) return;
+		setReading(true);
+		try {
+			await saveFontFile(file);
+			setFileName(file.name);
+			choose("file");
+		} catch (problem) {
+			const reason = typeof problem === "string" ? problem : "broken";
+			toast.error(t("settings.fontFileFailed"), { description: t(`settings.fontFileErrors.${reason}`, { max: FONT_FILE_MAX_MB }) });
+		} finally {
+			setReading(false);
+		}
+	};
+	const removeFile = () => {
+		removeFontFile().catch(reportIpcError);
+		setFileName("");
+		choose("default");
+	};
 	const options: { id: FontId; name: string }[] = [
 		{ id: "default", name: t("settings.fontDefault") },
 		...CUTE_FONTS,
 		{ id: "custom", name: t("settings.fontCustom") },
+		{ id: "file", name: t("settings.fontFile") },
 	];
 	return (
 		<div className="border-b border-(--line) py-3">
@@ -60,7 +89,7 @@ export const FontSetting = () => {
 							role="radio"
 							aria-checked={font === id}
 							data-font-option={id}
-							onClick={() => choose(id)}
+							onClick={() => (id === "file" && !fileName ? fileInput.current?.click() : choose(id))}
 							className={`flex min-w-0 flex-col items-start gap-0.5 rounded-[8px] border px-2.5 py-2 text-left outline-none transition-colors duration-150 focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] ${
 								font === id
 									? "border-(--accent-border) bg-(--accent-soft) text-(--accent-selected)"
@@ -73,6 +102,30 @@ export const FontSetting = () => {
 					);
 				})}
 			</div>
+			<input
+				ref={fileInput}
+				type="file"
+				hidden
+				data-font-file-input=""
+				accept={FONT_FILE_TYPES.join(",")}
+				onChange={(event) => {
+					void chooseFile(event.target.files?.[0]);
+					// So the same file can be picked again.
+					event.target.value = "";
+				}}
+			/>
+			{font === "file" && (
+				<div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+					<span className="max-w-64 truncate text-[12px] text-(--text-primary)">{fileName}</span>
+					<button type="button" className={buttonClass} disabled={reading} onClick={() => fileInput.current?.click()}>
+						{t("settings.fontFileReplace")}
+					</button>
+					<button type="button" className={buttonClass} disabled={reading} onClick={removeFile}>
+						{t("settings.fontFileRemove")}
+					</button>
+					<p className="basis-full text-[11px] text-(--text-muted)">{t("settings.fontFileHint")}</p>
+				</div>
+			)}
 			{font === "custom" && (
 				<div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
 					<input
@@ -132,7 +185,7 @@ export const SizeSetting = () => {
 					type="button"
 					disabled={size === SIZE.default}
 					onClick={() => commit(SIZE.default)}
-					className="h-7 rounded-[6px] border border-(--border) bg-(--control) px-2.5 text-[11px] font-medium text-(--text-primary) hover:bg-(--surface-hover) disabled:cursor-not-allowed disabled:opacity-40"
+					className={buttonClass}
 				>
 					{t("settings.sizeReset")}
 				</button>
